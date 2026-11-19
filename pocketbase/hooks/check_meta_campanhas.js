@@ -84,6 +84,36 @@ routerAdd('GET', '/backend/v1/check/meta-campanhas', (e) => {
       atualizada: String(c.updated_time || ''),
     })
   }
+  // Conjuntos de anuncios: e aqui que vive o que a campanha OTIMIZA
+  // (optimization_goal), para onde entrega (destination_type), quanto gasta por
+  // dia e o fato promovido. Sem isso "objetivo" fica so no rotulo do funil.
+  const conjuntos = []
+  try {
+    const urlC =
+      'https://graph.facebook.com/v26.0/act_' +
+      conta +
+      '/adsets?fields=id,name,campaign_id,status,effective_status,optimization_goal,destination_type,daily_budget,lifetime_budget,billing_event,promoted_object,start_time&limit=300&access_token=' +
+      encodeURIComponent(token)
+    const resC = $http.send({ url: urlC, method: 'GET', timeout: 40 })
+    const jc = resC.json || {}
+    for (const a of jc.data || []) {
+      conjuntos.push({
+        id: String(a.id || ''),
+        nome: String(a.name || ''),
+        campanha_id: String(a.campaign_id || ''),
+        status: String(a.status || ''),
+        efetivo: String(a.effective_status || ''),
+        otimiza: String(a.optimization_goal || ''),
+        destino: String(a.destination_type || ''),
+        cobranca: String(a.billing_event || ''),
+        orcamento_dia: a.daily_budget ? Number(a.daily_budget) / 100 : null,
+        orcamento_total: a.lifetime_budget ? Number(a.lifetime_budget) / 100 : null,
+        iniciado: String(a.start_time || ''),
+        promovido: a.promoted_object || null,
+      })
+    }
+  } catch (eC) {}
+
   const ativas = []
   for (const c of lista) {
     if (c.efetivo === 'ACTIVE') ativas.push(c)
@@ -94,5 +124,6 @@ routerAdd('GET', '/backend/v1/check/meta-campanhas', (e) => {
     total: lista.length,
     ativas: ativas.length,
     campanhas: lista,
+    conjuntos: conjuntos,
   })
 })
