@@ -76,6 +76,24 @@ routerAdd(
         }
       }
     } catch (e0) {}
+    // ===== CORREÇÃO (19/11) =====
+    // VENDEDOR continua vendo SÓ os clientes dos leads dele. Eu tinha usado
+    // "tem empresa no grant" como sinal de "vê a empresa inteira", mas os
+    // vendedores também têm empresa no grant — isso abriria a lista toda para
+    // eles. O sinal certo de vendedor é ter CONEXÃO de vendedor ativa.
+    var ehVendedorDeVerdade = false
+    try {
+      const cxV = $app.findRecordsByFilter(
+        $app.findCollectionByNameOrId('whatsapp_conexoes'),
+        "vendedor_user='" + e.auth.id + "' && papel='vendedor' && ativo=true",
+        '',
+        1,
+        0,
+      )
+      ehVendedorDeVerdade = !!(cxV && cxV.length > 0)
+    } catch (eCxV) {}
+    if (ehVendedorDeVerdade) temEmpresaNoGrant = false
+
     // vendedor tem leitura; quem não tem nada, não entra
     if (!ehGestao && !temLeitura) return e.json(404, { ok: false, erro: 'não encontrado' })
 

@@ -119,6 +119,23 @@ routerAdd(
         for (const c of sa) if (c !== '*' && contas.indexOf(String(c)) < 0) contas.push(String(c))
       }
     }
+    // ===== CORREÇÃO (19/11) =====
+    // VENDEDOR continua vendo SÓ o que é dele. Eu tinha usado "tem empresa
+    // no grant" como sinal de "vê a empresa inteira" — mas os vendedores
+    // também têm empresa no grant, e isso abriu a base inteira para eles.
+    // O sinal certo de vendedor é ter CONEXÃO de vendedor ativa.
+    var ehVendedorDeVerdade = false
+    try {
+      const cxV = $app.findRecordsByFilter(
+        $app.findCollectionByNameOrId('whatsapp_conexoes'),
+        "vendedor_user='" + e.auth.id + "' && papel='vendedor' && ativo=true",
+        '',
+        1,
+        0,
+      )
+      ehVendedorDeVerdade = !!(cxV && cxV.length > 0)
+    } catch (eCxV) {}
+    if (ehVendedorDeVerdade) veEmpresaInteira = false
     if (!temRead) {
       return e.json(403, { ok: false, erro: 'sem permissão para ver o dashboard (read_leads)' })
     }
