@@ -67,6 +67,27 @@ routerAdd(
 
     if (!e.auth) return e.json(401, { ok: false, erro: 'autenticação obrigatória' })
     const hoje = new Date().toISOString().slice(0, 10)
+    // ---------- período da receita (19/11) ----------
+    // ?de=AAAA-MM-DD&ate=AAAA-MM-DD — vale só para Receita ganha, nº de
+    // vendas e ticket médio. Sem os dois, tudo como antes (todo o período).
+    // Venda do sistema conta pela data da conversão; venda histórica da
+    // planilha (sem conversão) conta pela data do lead.
+    var perDe = ''
+    var perAte = ''
+    try {
+      perDe = String(e.request.url.query().get('de') || '').slice(0, 10)
+      perAte = String(e.request.url.query().get('ate') || '').slice(0, 10)
+    } catch (eQ) {}
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(perDe)) perDe = ''
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(perAte)) perAte = ''
+    var noPeriodo = function (data) {
+      if (perDe === '' && perAte === '') return true
+      var d = String(data || '').slice(0, 10)
+      if (d === '') return false
+      if (perDe !== '' && d < perDe) return false
+      if (perAte !== '' && d > perAte) return false
+      return true
+    }
     const colG = $app.findCollectionByNameOrId('access_grants')
     const meus = $app.findRecordsByFilter(
       colG,
@@ -196,6 +217,7 @@ routerAdd(
     var nConversoes = 0
     for (const c of convs) {
       if (String(c.get('estado') || '') === 'erro') continue
+      if (!noPeriodo(String(c.get('created') || ''))) continue
       receitaGanha += Number(c.get('valor') || 0)
       nConversoes++
     }
@@ -211,8 +233,11 @@ routerAdd(
         // se já existe conversão registrada para este lead, o valor já está
         // contado acima — não soma de novo
         if (!convPorLead[lid]) {
-          receitaHistorico += v
-          nVendasHistorico++
+          const dataH = String(l.get('data_lead') || '') || String(l.get('created') || '')
+          if (noPeriodo(dataH)) {
+            receitaHistorico += v
+            nVendasHistorico++
+          }
         }
       } else if (st !== 'descartado') {
         pipelineHistorico += v
@@ -385,6 +410,7 @@ routerAdd(
     })
     return e.json(200, {
       ok: true,
+      periodo: { de: perDe, ate: perAte },
       receita: {
         ganha: Math.round(receitaTotal * 100) / 100,
         ganha_sistema: Math.round(receitaGanha * 100) / 100,

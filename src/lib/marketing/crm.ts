@@ -171,9 +171,21 @@ export interface DashboardCrm {
   }>
 }
 
-export async function dashboardCrm(): Promise<DashboardCrm> {
+/** Período da receita: datas AAAA-MM-DD; vazio = todo o período. */
+export interface PeriodoReceita {
+  de?: string
+  ate?: string
+}
+
+export async function dashboardCrm(periodo?: PeriodoReceita): Promise<DashboardCrm> {
   try {
-    const r = await pb.send('/backend/v1/crm/dashboard', { method: 'GET' })
+    const q = new URLSearchParams()
+    if (periodo?.de) q.set('de', periodo.de)
+    if (periodo?.ate) q.set('ate', periodo.ate)
+    const qs = q.toString()
+    const r = await pb.send('/backend/v1/crm/dashboard' + (qs ? '?' + qs : ''), {
+      method: 'GET',
+    })
     return r as DashboardCrm
   } catch (e) {
     throw new Error(mensagemErro(e))

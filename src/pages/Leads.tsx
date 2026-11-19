@@ -4,7 +4,7 @@
  * Tabela com filtros por status/origem/busca, criação manual, edição de status
  * com trilha de eventos, importação por CSV colado (planilha da agência).
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Calendar, Phone, User } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -60,6 +60,7 @@ import {
   type LeadEvento,
   type ResultadoImportacao,
   type DashboardCrm,
+  type PeriodoReceita,
 } from '@/lib/marketing/crm'
 
 const ROTULO_STATUS: Record<string, string> = {
@@ -130,6 +131,39 @@ const ROTULO_ORIGEM: Record<string, string> = {
   whatsapp: 'WhatsApp',
   manual: 'Manual',
   importacao: 'Importado',
+}
+
+/** 19/11: período da Receita ganha. Datas locais no formato AAAA-MM-DD. */
+type OpcaoPeriodoReceita = 'tudo' | 'mes' | 'mes_passado' | '30d' | 'ano'
+
+const ROTULO_PERIODO_RECEITA: Record<OpcaoPeriodoReceita, string> = {
+  tudo: 'Todo o período',
+  mes: 'Este mês',
+  mes_passado: 'Mês passado',
+  '30d': 'Últimos 30 dias',
+  ano: 'Este ano',
+}
+
+function dataLocal(d: Date): string {
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const dia = String(d.getDate()).padStart(2, '0')
+  return d.getFullYear() + '-' + m + '-' + dia
+}
+
+function faixaDoPeriodo(p: OpcaoPeriodoReceita, agora: Date = new Date()): PeriodoReceita {
+  const hoje = dataLocal(agora)
+  const ano = agora.getFullYear()
+  const mes = agora.getMonth()
+  if (p === 'mes') return { de: dataLocal(new Date(ano, mes, 1)), ate: hoje }
+  if (p === 'mes_passado')
+    return { de: dataLocal(new Date(ano, mes - 1, 1)), ate: dataLocal(new Date(ano, mes, 0)) }
+  if (p === '30d') {
+    const ini = new Date(agora)
+    ini.setDate(ini.getDate() - 29)
+    return { de: dataLocal(ini), ate: hoje }
+  }
+  if (p === 'ano') return { de: dataLocal(new Date(ano, 0, 1)), ate: hoje }
+  return {}
 }
 
 export default function Leads() {
@@ -233,6 +267,30 @@ export default function Leads() {
   } | null>(null)
   // dashboard do CRM (receita, ticket, taxa, lead time, responsáveis)
   const [dash, setDash] = useState<DashboardCrm | null>(null)
+  // 19/11: período da Receita ganha (pílulas acima do cartão)
+  const [periodoReceita, setPeriodoReceita] = useState<OpcaoPeriodoReceita>('tudo')
+  const faixaReceita = useMemo(() => faixaDoPeriodo(periodoReceita), [periodoReceita])
+  const faixaRef = useRef<PeriodoReceita>({})
+  const primeiraFaixa = useRef(true)
+  useEffect(() => {
+    faixaRef.current = faixaReceita
+    if (primeiraFaixa.current) {
+      primeiraFaixa.current = false
+      return
+    }
+    if (!pb.authStore.isValid) return
+    let vivo = true
+    dashboardCrm(faixaReceita)
+      .then((d) => {
+        if (vivo) setDash(d)
+      })
+      .catch(() => {
+        // mantém o último número na tela se a troca de período falhar
+      })
+    return () => {
+      vivo = false
+    }
+  }, [faixaReceita])
   // vista: lista ou funil
   const [vista, setVista] = useState<'lista' | 'funil'>('lista')
   // 18/11: dentro da vista Lista, formato em linhas ou em blocos (fica salvo)
@@ -284,7 +342,7 @@ export default function Leads() {
         setConvResumo(null)
       }
       try {
-        setDash(await dashboardCrm())
+        setDash(await dashboardCrm(faixaRef.current))
       } catch {
         setDash(null)
       }
@@ -756,10 +814,23 @@ export default function Leads() {
         <div className="space-y-3">
           {/* RN-203 item 3: o 1º indicador vira o número grande; os próximos
               (até 4) vão para o rodapé do cartão. Mesmos números de antes. */}
+          <PilulasFiltro
+            rotulo="Período da receita"
+            valor={periodoReceita}
+            aoTrocar={(v) => setPeriodoReceita(v as OpcaoPeriodoReceita)}
+            opcoes={(Object.keys(ROTULO_PERIODO_RECEITA) as OpcaoPeriodoReceita[]).map((k) => ({
+              valor: k,
+              rotulo: ROTULO_PERIODO_RECEITA[k],
+            }))}
+          />
           <CartaoDestaque
-            rotulo="Receita ganha"
+            rotulo={
+              periodoReceita === 'tudo'
+                ? 'Receita ganha'
+                : 'Receita ganha · ' + ROTULO_PERIODO_RECEITA[periodoReceita].toLowerCase()
+            }
             valor={'R$ ' + dash.receita.ganha.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-            apoio={dash.receita.n_conversoes + ' conversão(ões)'}
+            apoio={dash.receita.n_conversoes + ' venda(s) no período'}
             itens={[
               {
                 rotulo: 'Ticket médio',
