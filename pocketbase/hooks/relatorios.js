@@ -140,13 +140,12 @@ routerAdd(
       })
     }
     const col = $app.findCollectionByNameOrId('reports')
-    const registros = $app.findRecordsByFilter(
-      col,
-      empSel !== '' ? "empresa='" + empSel + "'" : '',
-      '-created',
-      100,
-      0,
-    )
+    // 19/11: relatório de teste (scope 'fixture') não aparece para gente de
+    // verdade — antes, com o real vazio, a tela mostrava decisões fictícias.
+    const ehFixtureU = String(e.auth.email || '').indexOf('.fixture.') >= 0
+    var filtroLista = empSel !== '' ? "empresa='" + empSel.replace(/'/g, '') + "'" : ''
+    if (!ehFixtureU) filtroLista += (filtroLista !== '' ? ' && ' : '') + "scope!='fixture'"
+    const registros = $app.findRecordsByFilter(col, filtroLista, '-created', 100, 0)
     const itens = []
     for (const r of registros) {
       itens.push({
@@ -431,6 +430,11 @@ routerAdd(
     const scope = body.scope ? String(body.scope).slice(0, 60) : ''
     const TEMPLATE_VERSION = '1.0.0'
     const revision = 1
+    // 19/11: o relatório é da empresa escolhida no seletor — métricas,
+    // decisões e a chave do snapshot ficam só dela (antes misturava Haisan e
+    // Gol 7).
+    const empRel = String(empresaAtiva || '').replace(/'/g, '')
+    const filtroEmp = empRel !== '' ? " && empresa='" + empRel + "'" : ''
 
     // ---- snapshot imutável: mesma chave → 409 ----
     const col = $app.findCollectionByNameOrId('reports')
@@ -444,7 +448,8 @@ routerAdd(
       "' && template_version='" +
       TEMPLATE_VERSION +
       "' && report_revision=" +
-      revision
+      revision +
+      filtroEmp
     const existentes = $app.findRecordsByFilter(col, filtroChave, '', 1, 0)
     if (existentes && existentes.length > 0) {
       // snapshot imutável: MESMA chave → 409. EXCEÇÃO (este card): relatório draft
@@ -466,7 +471,7 @@ routerAdd(
     const colM = $app.findCollectionByNameOrId('metricas_diarias')
     const registrosM = $app.findRecordsByFilter(
       colM,
-      "data >= '" + inicio + "' && data <= '" + fim + "' && origem='api'",
+      "data >= '" + inicio + "' && data <= '" + fim + "' && origem='api'" + filtroEmp,
       '-data',
       2000,
       0,
@@ -730,7 +735,12 @@ routerAdd(
     if (anteriorInicio && anteriorFim && linhas.length > 0) {
       const registrosAnt = $app.findRecordsByFilter(
         colM,
-        "data >= '" + anteriorInicio + "' && data <= '" + anteriorFim + "' && origem='api'",
+        "data >= '" +
+          anteriorInicio +
+          "' && data <= '" +
+          anteriorFim +
+          "' && origem='api'" +
+          filtroEmp,
         '-data',
         2000,
         0,
@@ -764,7 +774,13 @@ routerAdd(
 
     // ---- decisões abertas + atrasadas (2+ ciclos ≈ 30 dias, SPEC-2-003/CA-2-10) ----
     const colD = $app.findCollectionByNameOrId('decisions')
-    const decisoes = $app.findRecordsByFilter(colD, "state!='closed'", '-review_date', 100, 0)
+    const decisoes = $app.findRecordsByFilter(
+      colD,
+      "state!='closed'" + filtroEmp,
+      '-review_date',
+      100,
+      0,
+    )
     const limiteAtrasada = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10)
     const decisaoRefs = []
     for (const d of decisoes) {
@@ -803,6 +819,7 @@ routerAdd(
     rec.set('warnings', JSON.stringify(warnings))
     rec.set('alert_refs', JSON.stringify({ aviso: avisoAlertas, itens: alertaRefs }))
     rec.set('decision_refs', JSON.stringify(decisaoRefs))
+    if (empRel !== '') rec.set('empresa', empRel)
     try {
       $app.save(rec)
     } catch (eSv) {

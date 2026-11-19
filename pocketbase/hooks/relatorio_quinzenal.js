@@ -142,6 +142,13 @@ cronAdd('relatorio_quinzenal', '0 10 * * *', () => {
     const fixture = pol.get('fixture') === true
     const scope = fixture ? 'fixture' : ''
     const policyVersion = String(pol.get('policy_version') || '1')
+    // 19/11: o relatório da política é da empresa dela — métricas, decisões e
+    // a chave do snapshot ficam só dessa empresa (antes misturava Haisan e Gol 7).
+    var empPol = ''
+    try {
+      empPol = String(pol.get('empresa') || '').replace(/'/g, '')
+    } catch (eEP) {}
+    const filtroEmpPol = empPol !== '' ? " && empresa='" + empPol + "'" : ''
     const destOk = []
     if (fixture) {
       // automedicação (prova CA-2-11): resolve o aprovador fixture POR E-MAIL
@@ -216,13 +223,14 @@ cronAdd('relatorio_quinzenal', '0 10 * * *', () => {
         scope +
         "' && template_version='1.0.0' && policy_version='" +
         policyVersion +
-        "' && report_revision=1"
+        "' && report_revision=1" +
+        filtroEmpPol
       const existentes = app.findRecordsByFilter(colR, filtroChave, '', 1, 0)
       if (existentes && existentes.length > 0) continue
 
       const registrosM = app.findRecordsByFilter(
         colM,
-        "data >= '" + f.inicio + "' && data <= '" + f.fim + "' && origem='api'",
+        "data >= '" + f.inicio + "' && data <= '" + f.fim + "' && origem='api'" + filtroEmpPol,
         '-data',
         2000,
         0,
@@ -486,7 +494,12 @@ cronAdd('relatorio_quinzenal', '0 10 * * *', () => {
       if (anteriorInicio && linhas.length > 0) {
         const registrosAnt = app.findRecordsByFilter(
           colM,
-          "data >= '" + anteriorInicio + "' && data <= '" + anteriorFim + "' && origem='api'",
+          "data >= '" +
+            anteriorInicio +
+            "' && data <= '" +
+            anteriorFim +
+            "' && origem='api'" +
+            filtroEmpPol,
           '-data',
           2000,
           0,
@@ -515,7 +528,13 @@ cronAdd('relatorio_quinzenal', '0 10 * * *', () => {
         eligibility.motivo = 'sem dados na quinzena anterior'
       }
 
-      const decisoes = app.findRecordsByFilter(colD, "state!='closed'", '-review_date', 100, 0)
+      const decisoes = app.findRecordsByFilter(
+        colD,
+        "state!='closed'" + filtroEmpPol,
+        '-review_date',
+        100,
+        0,
+      )
       const limiteAtrasada = new Date(new Date(hojeRef + 'T12:00:00Z').getTime() - 30 * 86400000)
         .toISOString()
         .slice(0, 10)
@@ -558,6 +577,7 @@ cronAdd('relatorio_quinzenal', '0 10 * * *', () => {
         rec.set('warnings', JSON.stringify(warnings))
         rec.set('alert_refs', JSON.stringify({ aviso: avisoAlertas, itens: alertaRefs }))
         rec.set('decision_refs', JSON.stringify(decisaoRefs))
+        if (empPol !== '') rec.set('empresa', empPol)
         txApp.save(rec)
         reportId = rec.id
         for (const uid of destOk) {

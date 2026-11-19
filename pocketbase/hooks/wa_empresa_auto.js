@@ -38,7 +38,17 @@ cronAdd('wa_empresa_auto', '* * * * *', () => {
       )
       for (const c of cxs) {
         const emp = String(c.get('empresa') || '')
-        if (emp !== '') empDaConexao[c.id] = emp
+        if (emp !== '') {
+          empDaConexao[c.id] = emp
+          // 19/11: o webhook grava só a sessão da D-API em whatsapp_eventos
+          for (const cs of ['session_id', 'sessao', 'dapi_session_id', 'instancia']) {
+            var sv = ''
+            try {
+              sv = String(c.get(cs) || '')
+            } catch (eS) {}
+            if (sv !== '') empDaConexao['sessao:' + sv] = emp
+          }
+        }
       }
     } catch (e0) {}
 
@@ -129,6 +139,37 @@ cronAdd('wa_empresa_auto', '* * * * *', () => {
       'report_policy',
     ]
 
+    // 19/11: caches por rodada para as pistas novas (lead e conta de anúncio)
+    const empDoLead = {}
+    const empDaConta = {}
+    function empresaDoLead(lid) {
+      if (lid === '') return ''
+      if (empDoLead[lid] !== undefined) return empDoLead[lid]
+      var emp = ''
+      try {
+        emp = String(app.findRecordById('crm_leads', lid).get('empresa') || '')
+      } catch (eL) {}
+      empDoLead[lid] = emp
+      return emp
+    }
+    function empresaDaConta(conta) {
+      if (conta === '' || !/^[A-Za-z0-9_-]+$/.test(conta)) return ''
+      if (empDaConta[conta] !== undefined) return empDaConta[conta]
+      var emp = ''
+      try {
+        const rs = app.findRecordsByFilter(
+          'metricas_diarias',
+          "conta_id='" + conta + "' && empresa!=''",
+          '-data',
+          1,
+          0,
+        )
+        if (rs.length > 0) emp = String(rs[0].get('empresa') || '')
+      } catch (eCt) {}
+      empDaConta[conta] = emp
+      return emp
+    }
+
     // Descobre a empresa de UM registro, pela origem dele.
     function empresaDo(rec) {
       // 1. conexão
@@ -157,8 +198,46 @@ cronAdd('wa_empresa_auto', '* * * * *', () => {
       }
       if (tel !== '' && empDoTelefone[tel] !== undefined) return empDoTelefone[tel]
 
-      // 3. pessoa (vendedor do envio, dono do lead, autor do evento)
-      const CAMPOS_PESSOA = ['vendedor_user', 'owner_id', 'user_id', 'autor_user', 'alvo']
+      // 3. lead (evento do lead, transferência) — 19/11
+      for (const cl of ['lead_id', 'lead']) {
+        var lid = ''
+        try {
+          lid = String(rec.get(cl) || '')
+        } catch (eLd) {}
+        const eL = empresaDoLead(lid)
+        if (eL !== '') return eL
+      }
+
+      // 4. sessão da D-API (whatsapp_eventos) — 19/11
+      var ses = ''
+      try {
+        ses = String(rec.get('session_id') || '')
+      } catch (eSs) {}
+      if (ses !== '' && empDaConexao['sessao:' + ses] !== undefined)
+        return empDaConexao['sessao:' + ses]
+
+      // 5. conta de anúncio (métricas novas da Meta) — 19/11
+      var conta = ''
+      try {
+        conta = String(rec.get('conta_id') || '')
+      } catch (eCo) {}
+      const eC = empresaDaConta(conta)
+      if (eC !== '') return eC
+
+      // 6. pessoa (vendedor do envio, dono do lead, autor do evento)
+      const CAMPOS_PESSOA = [
+        'vendedor_user',
+        'owner_id',
+        'user_id',
+        'autor_user',
+        'alvo',
+        'criado_por',
+        'created_by',
+        'actor',
+        'actor_id',
+        'ator',
+        'responsible_user',
+      ]
       for (const campo of CAMPOS_PESSOA) {
         var uid = ''
         try {
@@ -179,7 +258,14 @@ cronAdd('wa_empresa_auto', '* * * * *', () => {
       var regs = []
       try {
         // Pega registros SEM empresa. `empresa=''` casa vazio e nulo no PB.
-        regs = app.findRecordsByFilter(nome, "empresa=''", '', 200, 0)
+        // 19/11: mais novos primeiro — antes os mesmos 200 sem origem tapavam
+        // a fila e os registros novos daquela coleção nunca eram vistos.
+        try {
+          regs = app.findRecordsByFilter(nome, "empresa=''", '-created', 200, 0)
+        } catch (eOrd) {
+          // coleção sem o campo `created`: lê sem ordem, como antes
+          regs = app.findRecordsByFilter(nome, "empresa=''", '', 200, 0)
+        }
       } catch (e3) {
         continue
       }
