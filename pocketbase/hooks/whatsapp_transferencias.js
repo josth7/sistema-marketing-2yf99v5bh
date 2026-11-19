@@ -94,11 +94,15 @@ onRecordAfterCreateSuccess((e) => {
 
     if (donoAnterior !== '' && !donoEhVendedorAtivo && motivo !== 'manutencao') {
       // dono que não atende -> Precisa de ação, sem falar com o cliente
+      // 19/11: a coleção `precisa_acao` usa `lead`, `dono_anterior` e `motivo`
+      // (não `lead_id`/`tipo`). Com os nomes errados o filtro lançava, o item
+      // saía sem lead e a chave única vazia barrava o segundo — o lead nunca
+      // aparecia na fila da gestão.
       var jaNaFila = false
       try {
         const existentes = $app.findRecordsByFilter(
           $app.findCollectionByNameOrId('precisa_acao'),
-          "lead_id='" + leadId + "' && resolvido=false",
+          "lead='" + leadId + "' && resolvido=false",
           '',
           1,
           0,
@@ -109,14 +113,14 @@ onRecordAfterCreateSuccess((e) => {
         try {
           const colPA = $app.findCollectionByNameOrId('precisa_acao')
           const item = new Record(colPA)
-          item.set('lead_id', leadId)
-          item.set('tipo', 'dono_invalido')
-          item.set(
-            'motivo',
-            'Lead com dono que nao atende (' +
-              donoAnterior +
-              '). A gestao deve escolher o vendedor.',
-          )
+          item.set('lead', leadId)
+          item.set('dono_anterior', donoAnterior)
+          try {
+            const uDI = $app.findRecordById('users', donoAnterior)
+            item.set('dono_anterior_nome', String(uDI.get('name') || uDI.get('email') || ''))
+          } catch (eUDI) {}
+          item.set('motivo', 'dono_invalido')
+          item.set('dedupe_key', 'dono_invalido|' + leadId + '|' + String(Date.now()))
           item.set('resolvido', false)
           item.set('fixture', ehFixture)
           try {
@@ -306,11 +310,15 @@ onRecordAfterCreateSuccess((e) => {
         // quem recebeu por último (pedido de rodízio mais recente)
         var ultimoId = ''
         try {
+          // 19/11: o MAIS RECENTE direto do banco. Antes lia 400 sem ordem:
+          // passando de 400 transferências, o banco devolvia as antigas, o
+          // "último" ficava parado e todo lead novo caía no mesmo vendedor.
           const anteriores = $app.findRecordsByFilter(
             $app.findCollectionByNameOrId('whatsapp_transferencias'),
-            "regra='rodizio' && estado='concluida'",
-            '',
-            400,
+            "regra='rodizio' && estado='concluida' && vendedor_user!='' && fixture=" +
+              (ehFixture ? 'true' : 'false'),
+            '-created',
+            1,
             0,
           )
           var maiorData = ''
