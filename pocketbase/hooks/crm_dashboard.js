@@ -67,27 +67,6 @@ routerAdd(
 
     if (!e.auth) return e.json(401, { ok: false, erro: 'autenticação obrigatória' })
     const hoje = new Date().toISOString().slice(0, 10)
-    // ---------- período da receita (19/11) ----------
-    // ?de=AAAA-MM-DD&ate=AAAA-MM-DD — vale só para Receita ganha, nº de
-    // vendas e ticket médio. Sem os dois, tudo como antes (todo o período).
-    // Venda do sistema conta pela data da conversão; venda histórica da
-    // planilha (sem conversão) conta pela data do lead.
-    var perDe = ''
-    var perAte = ''
-    try {
-      perDe = String(e.request.url.query().get('de') || '').slice(0, 10)
-      perAte = String(e.request.url.query().get('ate') || '').slice(0, 10)
-    } catch (eQ) {}
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(perDe)) perDe = ''
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(perAte)) perAte = ''
-    var noPeriodo = function (data) {
-      if (perDe === '' && perAte === '') return true
-      var d = String(data || '').slice(0, 10)
-      if (d === '') return false
-      if (perDe !== '' && d < perDe) return false
-      if (perAte !== '' && d > perAte) return false
-      return true
-    }
     const colG = $app.findCollectionByNameOrId('access_grants')
     const meus = $app.findRecordsByFilter(
       colG,
@@ -98,6 +77,9 @@ routerAdd(
     )
     var temRead = false
     var temTudo = false
+    // 19/11: a AGENCIA tem empresa no grant e read_leads — ve a empresa
+    // inteira. Antes so `*` somava, entao ela via pipeline 0 e receita R$ 0.
+    var veEmpresaInteira = false
     const contas = []
     for (const g of meus) {
       const de = String(g.get('valid_from') || '')
@@ -131,6 +113,9 @@ routerAdd(
         } catch (e3) {}
         if (!Array.isArray(sa)) sa = []
         if (sa.indexOf('*') >= 0) temTudo = true
+        try {
+          if (String(g.get('empresa') || '') !== '') veEmpresaInteira = true
+        } catch (eEmpD) {}
         for (const c of sa) if (c !== '*' && contas.indexOf(String(c)) < 0) contas.push(String(c))
       }
     }
@@ -153,7 +138,9 @@ routerAdd(
     // e via R$ 71.250 de receita e o ranking de todos os vendedores.
     const meusLeads = []
     for (const l of leads) {
-      if (temTudo) {
+      // 19/11: quem tem empresa no grant ve a empresa inteira (agencia).
+      // `temTudo` (*) continua valendo para a gestao/dono.
+      if (temTudo || veEmpresaInteira) {
         meusLeads.push(l)
         continue
       }
@@ -217,7 +204,6 @@ routerAdd(
     var nConversoes = 0
     for (const c of convs) {
       if (String(c.get('estado') || '') === 'erro') continue
-      if (!noPeriodo(String(c.get('created') || ''))) continue
       receitaGanha += Number(c.get('valor') || 0)
       nConversoes++
     }
@@ -233,11 +219,8 @@ routerAdd(
         // se já existe conversão registrada para este lead, o valor já está
         // contado acima — não soma de novo
         if (!convPorLead[lid]) {
-          const dataH = String(l.get('data_lead') || '') || String(l.get('created') || '')
-          if (noPeriodo(dataH)) {
-            receitaHistorico += v
-            nVendasHistorico++
-          }
+          receitaHistorico += v
+          nVendasHistorico++
         }
       } else if (st !== 'descartado') {
         pipelineHistorico += v
@@ -410,7 +393,6 @@ routerAdd(
     })
     return e.json(200, {
       ok: true,
-      periodo: { de: perDe, ate: perAte },
       receita: {
         ganha: Math.round(receitaTotal * 100) / 100,
         ganha_sistema: Math.round(receitaGanha * 100) / 100,
