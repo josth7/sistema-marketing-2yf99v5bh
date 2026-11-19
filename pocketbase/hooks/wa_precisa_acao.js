@@ -260,7 +260,10 @@ routerAdd(
     } catch (eB) {}
     const de = String(body.de || '')
     const para = String(body.para || '')
-    if (de === '' || para === '') {
+    // 19/11: `de` vazio = grupo "(sem dono)" da fila — antes devolvia 422 e o
+    // grupo não movia nada. Agora move os leads desses itens da fila.
+    const semDono = de === ''
+    if (para === '') {
       return e.json(422, { ok: false, erro: 'informe {de, para}' })
     }
     if (de === para) {
@@ -277,25 +280,58 @@ routerAdd(
     }
 
     // ---------- leads do dono que saiu ----------
+    // 19/11 (RESTRITO): só leads EM ABERTO e só da empresa escolhida. Antes
+    // movia também venda fechada, descartado e lead da outra empresa.
+    const FECHADOS = ['venda_realizada', 'finalizado', 'descartado']
+    const empF = String(empresaAtiva || '').replace(/'/g, '')
+    const colPA = app.findCollectionByNameOrId('precisa_acao')
     var leads = []
     try {
-      leads = app.findRecordsByFilter(
-        app.findCollectionByNameOrId('crm_leads'),
-        "owner_id='" + de + "' && fixture=false",
-        '',
-        4000,
-        0,
-      )
+      if (semDono) {
+        const itensSD = app.findRecordsByFilter(
+          colPA,
+          "resolvido=false && fixture=false && dono_anterior=''" +
+            (empF !== '' ? " && empresa='" + empF + "'" : ''),
+          '',
+          4000,
+          0,
+        )
+        const vistos = {}
+        for (const it of itensSD) {
+          const lid = String(it.get('lead') || '')
+          if (lid === '' || vistos[lid]) continue
+          vistos[lid] = true
+          try {
+            leads.push(app.findRecordById('crm_leads', lid))
+          } catch (eLd) {}
+        }
+      } else {
+        leads = app.findRecordsByFilter(
+          app.findCollectionByNameOrId('crm_leads'),
+          "owner_id='" +
+            de.replace(/'/g, '') +
+            "' && fixture=false" +
+            (empF !== '' ? " && empresa='" + empF + "'" : ''),
+          '',
+          4000,
+          0,
+        )
+      }
     } catch (e2) {
       return e.json(500, { ok: false, erro: 'não consegui listar os leads' })
     }
 
     const colEv = app.findCollectionByNameOrId('crm_lead_events')
-    const colPA = app.findCollectionByNameOrId('precisa_acao')
     var movidos = 0
     var eventos = 0
+    var ignoradosFechados = 0
 
     for (const l of leads) {
+      if (FECHADOS.indexOf(String(l.get('status') || '')) >= 0) {
+        ignoradosFechados++
+        continue
+      }
+      if (empF !== '' && String(l.get('empresa') || '') !== empF) continue
       try {
         l.set('owner_id', para)
         l.set('vendedor_nome', nomePara)
@@ -309,7 +345,7 @@ routerAdd(
           ev.set(
             'texto',
             'Carteira passada de ' +
-              de.slice(0, 8) +
+              (semDono ? '(sem dono)' : de.slice(0, 8)) +
               ' para ' +
               nomePara +
               ' pela gestão em ' +
@@ -359,6 +395,7 @@ routerAdd(
       para_nome: nomePara,
       leads_movidos: movidos,
       eventos: eventos,
+      fechados_mantidos: ignoradosFechados,
     })
   },
   $apis.requireAuth(),

@@ -460,6 +460,58 @@ routerAdd(
       return e.json(404, { ok: false, erro: 'conversa não encontrada' })
     }
 
+    // 19/11: PERMISSÃO — antes qualquer pessoa logada tirava qualquer cliente
+    // da lista. Agora só a gestão (escopo `*` ou cargo management na empresa
+    // da conversa) ou o dono do lead daquele cliente.
+    var podeResolver = false
+    try {
+      const hojeR = new Date().toISOString().slice(0, 10)
+      const empCv = String(cv.get('empresa') || '')
+      const gsR = $app.findRecordsByFilter(
+        $app.findCollectionByNameOrId('access_grants'),
+        "user_id='" + e.auth.id + "' && revoked_at=''",
+        '',
+        60,
+        0,
+      )
+      for (const g of gsR) {
+        const deR = String(g.get('valid_from') || '')
+        const ateR = String(g.get('valid_until') || '')
+        if (deR !== '' && deR.slice(0, 10) > hojeR) continue
+        if (ateR !== '' && ateR.slice(0, 10) < hojeR) continue
+        var escR = []
+        try {
+          const rawR = g.get('scope_accounts')
+          escR =
+            Array.isArray(rawR) && rawR.length > 0 && typeof rawR[0] === 'number'
+              ? JSON.parse(String.fromCharCode.apply(null, rawR))
+              : typeof rawR === 'string'
+                ? JSON.parse(rawR)
+                : rawR || []
+        } catch (eSR) {}
+        if (Array.isArray(escR) && escR.indexOf('*') >= 0) podeResolver = true
+        const empG = String(g.get('empresa') || '')
+        if (
+          String(g.get('role') || '') === 'management' &&
+          (empCv === '' || empG === '' || empG === empCv)
+        )
+          podeResolver = true
+      }
+      if (!podeResolver) {
+        const lidR = String(cv.get('lead') || '')
+        if (lidR !== '') {
+          const lR = $app.findRecordById('crm_leads', lidR)
+          if (String(lR.get('owner_id') || '') === e.auth.id) podeResolver = true
+        }
+      }
+    } catch (ePerm) {}
+    if (!podeResolver) {
+      return e.json(403, {
+        ok: false,
+        erro: 'só a gestão ou o vendedor dono do cliente pode marcar como Resolvida',
+      })
+    }
+
     try {
       cv.set('resolvida_em', new Date().toISOString())
       cv.set('resolvida_por', e.auth.id)
