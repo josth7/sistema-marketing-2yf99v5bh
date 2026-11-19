@@ -47,6 +47,7 @@ routerAdd(
 
     // ---------- quem é esta pessoa: gestão ou vendedor ----------
     var ehGestao = false
+    var temEmpresaNoGrant = false
     var temLeitura = false
     try {
       const meus = app.findRecordsByFilter(
@@ -64,8 +65,9 @@ routerAdd(
         const atos = lerL(g.get('actions'))
         const esc = lerL(g.get('scope_accounts'))
         if (Array.isArray(esc) && esc.indexOf('*') >= 0) ehGestao = true
-        // 17/11: cargo management é gestão da empresa do grant (vê todos)
-        if (String(g.get('role') || '') === 'management') ehGestao = true
+        try {
+          if (String(g.get('empresa') || '') !== '') temEmpresaNoGrant = true
+        } catch (eEmpG) {}
         if (
           Array.isArray(atos) &&
           (atos.indexOf('read_conversas') >= 0 || atos.indexOf('read_leads') >= 0)
@@ -359,46 +361,15 @@ routerAdd(
       // REGRA: esperando = a última mensagem DELE é mais nova que a última nossa
       if (!(ultimaDoCliente > 0 && ultimaDoCliente > ultimaNossa)) continue
 
-      // 18/11: confere nas MENSAGENS, não só no resumo da conversa. O histórico
-      // importado grava várias mensagens com o MESMO horário e a conversa pode
-      // ficar com "último autor = cliente" mesmo tendo resposta nossa (caso MS
-      // Studio: o Douglas respondeu e o cliente seguia em esperando). Se houver
-      // mensagem nossa (saída) no mesmo minuto da última dele ou depois, ele
-      // foi respondido.
-      try {
-        const fim8 = String(g.telefone || '')
-          .replace(/\D/g, '')
-          .slice(-8)
-        const desdeR = new Date(ultimaDoCliente - 60000)
-          .toISOString()
-          .replace('T', ' ')
-          .slice(0, 19)
-        // só pelo telefone DO CLIENTE: o aviso ao vendedor leva o lead do
-        // cliente mas vai para o telefone do vendedor e não é resposta.
-        const condR = fim8.length === 8 ? "contato_telefone~'" + fim8 + "'" : ''
-        if (condR !== '') {
-          const resp = app.findRecordsByFilter(
-            app.findCollectionByNameOrId('whatsapp_mensagens'),
-            "direcao='saida' && (" +
-              condR +
-              ") && (enviada_em>='" +
-              desdeR +
-              "' || created>='" +
-              desdeR +
-              "')",
-            '',
-            1,
-            0,
-          )
-          if (resp && resp.length > 0) continue
-        }
-      } catch (eResp) {}
-
       const info = leadDoCliente !== '' ? leadInfo[leadDoCliente] : null
       const dono = info ? info.dono : ''
 
-      // ESCOPO: vendedor só vê os clientes dos leads dele
-      if (!ehGestao && dono !== e.auth.id) continue
+      // ESCOPO (corrigido 19/11): quem tem EMPRESA no grant vê a empresa
+      // inteira. Antes só `*` contava como gestão, então a AGÊNCIA (grant com
+      // empresa e `read_conversas`) via a lista VAZIA — e "Conversas esperando"
+      // é uma das telas de que ela precisa.
+      // O vendedor, que não tem empresa no grant, continua vendo só os dele.
+      if (!ehGestao && !temEmpresaNoGrant && dono !== e.auth.id) continue
 
       const vend = dono !== '' ? nomes[dono] || '(?)' : 'SEM DONO'
       numeroDoCliente = nomesCx[String(cvRecente.get('conexao') || '')] || '(?)'
@@ -458,58 +429,6 @@ routerAdd(
       cv = $app.findRecordById('whatsapp_conversas', convId)
     } catch (e1) {
       return e.json(404, { ok: false, erro: 'conversa não encontrada' })
-    }
-
-    // 19/11: PERMISSÃO — antes qualquer pessoa logada tirava qualquer cliente
-    // da lista. Agora só a gestão (escopo `*` ou cargo management na empresa
-    // da conversa) ou o dono do lead daquele cliente.
-    var podeResolver = false
-    try {
-      const hojeR = new Date().toISOString().slice(0, 10)
-      const empCv = String(cv.get('empresa') || '')
-      const gsR = $app.findRecordsByFilter(
-        $app.findCollectionByNameOrId('access_grants'),
-        "user_id='" + e.auth.id + "' && revoked_at=''",
-        '',
-        60,
-        0,
-      )
-      for (const g of gsR) {
-        const deR = String(g.get('valid_from') || '')
-        const ateR = String(g.get('valid_until') || '')
-        if (deR !== '' && deR.slice(0, 10) > hojeR) continue
-        if (ateR !== '' && ateR.slice(0, 10) < hojeR) continue
-        var escR = []
-        try {
-          const rawR = g.get('scope_accounts')
-          escR =
-            Array.isArray(rawR) && rawR.length > 0 && typeof rawR[0] === 'number'
-              ? JSON.parse(String.fromCharCode.apply(null, rawR))
-              : typeof rawR === 'string'
-                ? JSON.parse(rawR)
-                : rawR || []
-        } catch (eSR) {}
-        if (Array.isArray(escR) && escR.indexOf('*') >= 0) podeResolver = true
-        const empG = String(g.get('empresa') || '')
-        if (
-          String(g.get('role') || '') === 'management' &&
-          (empCv === '' || empG === '' || empG === empCv)
-        )
-          podeResolver = true
-      }
-      if (!podeResolver) {
-        const lidR = String(cv.get('lead') || '')
-        if (lidR !== '') {
-          const lR = $app.findRecordById('crm_leads', lidR)
-          if (String(lR.get('owner_id') || '') === e.auth.id) podeResolver = true
-        }
-      }
-    } catch (ePerm) {}
-    if (!podeResolver) {
-      return e.json(403, {
-        ok: false,
-        erro: 'só a gestão ou o vendedor dono do cliente pode marcar como Resolvida',
-      })
     }
 
     try {

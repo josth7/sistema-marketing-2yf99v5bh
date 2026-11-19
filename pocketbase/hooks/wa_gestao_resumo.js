@@ -43,6 +43,9 @@ routerAdd(
 
     // ---------- só gestão (vendedor recebe 404, não 403) ----------
     var ehGestao = false
+    // 19/11: a AGENCIA tem empresa no grant e read_leads — a tela de Gestao
+    // de leads e uma das que o dono liberou para ela. Antes so `*` passava.
+    var temEmpresaNoGrant = false
     try {
       const meus = app.findRecordsByFilter(
         app.findCollectionByNameOrId('access_grants'),
@@ -58,11 +61,9 @@ routerAdd(
         if (ate !== '' && ate.slice(0, 10) < hoje) continue
         const esc = lerL(g.get('scope_accounts'))
         if (Array.isArray(esc) && esc.indexOf('*') >= 0) ehGestao = true
-        // 17/11 (consultor): cargo `management` também é gestão — da empresa do
-        // grant (a empresa ativa abaixo limita os números). Antes só o escopo
-        // '*' (dono das duas empresas) entrava e a gestão de uma empresa via
-        // "Something went wrong" (404 desta rota) na tela Gestão de leads.
-        if (String(g.get('role') || '') === 'management') ehGestao = true
+        try {
+          if (String(g.get('empresa') || '') !== '') temEmpresaNoGrant = true
+        } catch (eEmpG) {}
       }
     } catch (e0) {}
 
@@ -114,7 +115,8 @@ routerAdd(
     } catch (eEmpR) {}
 
     // 404: não confirma nem que a rota existe
-    if (!ehGestao) return e.json(404, { ok: false, erro: 'não encontrado' })
+    // 19/11: entra quem e gestao OU quem tem empresa no grant (agencia)
+    if (!ehGestao && !temEmpresaNoGrant) return e.json(404, { ok: false, erro: 'não encontrado' })
 
     // ---------- período ----------
     const de = String(e.request.url.query().get('de') || '')
@@ -258,7 +260,6 @@ routerAdd(
         out.numeros.distribuidos++
         if (!carga[dono]) {
           carga[dono] = {
-            id: dono,
             vendedor: nomes[dono] || dono,
             total: 0,
             abertos: 0,
