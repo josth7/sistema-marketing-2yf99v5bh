@@ -1,0 +1,98 @@
+/// <reference path="../pb_data/types.d.ts" />
+/**
+ * GET /backend/v1/check/meta-campanhas — SÓ LEITURA.
+ *
+ * Lista as campanhas da conta Meta da empresa ativa (status real: ACTIVE,
+ * PAUSED, etc.) usando o MESMO token de segredo que a ingestão usa.
+ * Motivo: o conector Meta do Maestro está bloqueado (code 200) e o sistema
+ * ingere normalmente — a leitura tem de vir pelo token do app.
+ */
+routerAdd('GET', '/backend/v1/check/meta-campanhas', (e) => {
+  if (!e.auth) return e.json(401, { ok: false })
+
+  // empresa ativa (X-Empresa), com queda para a mais antiga
+  var idEmp = ''
+  try {
+    var pedida = String(e.request.header.get('X-Empresa') || '')
+    if (pedida !== '') idEmp = pedida
+  } catch (e0) {}
+  if (idEmp === '') {
+    try {
+      const es = $app.findRecordsByFilter('empresas', 'ativa=true', 'created', 1, 0)
+      if (es.length > 0) idEmp = es[0].id
+    } catch (e1) {}
+  }
+
+  var nomeToken = ''
+  var nomeConta = ''
+  if (idEmp !== '') {
+    try {
+      const emp = $app.findRecordById('empresas', idEmp)
+      nomeToken = String(emp.get('meta_token_segredo') || '')
+      nomeConta = String(emp.get('meta_conta_segredo') || '')
+    } catch (e2) {}
+  }
+  var token = ''
+  var conta = ''
+  if (nomeToken !== '') {
+    try {
+      token = $secrets.get(nomeToken) || ''
+    } catch (e3) {}
+  }
+  if (nomeConta !== '') {
+    try {
+      conta = $secrets.get(nomeConta) || ''
+    } catch (e4) {}
+  }
+  if (token === '') {
+    try {
+      token = $secrets.get('META_ACCESS_TOKEN') || ''
+    } catch (e5) {}
+  }
+  if (conta === '') {
+    try {
+      conta = $secrets.get('META_ACCOUNT_ID') || ''
+    } catch (e6) {}
+  }
+  conta = String(conta).replace(/^act_/i, '')
+  if (token === '' || conta === '') {
+    return e.json(503, { ok: false, erro: 'segredos da Meta ausentes' })
+  }
+
+  const url =
+    'https://graph.facebook.com/v26.0/act_' +
+    conta +
+    '/campaigns?fields=id,name,status,effective_status,objective,daily_budget,lifetime_budget,created_time,updated_time,start_time,stop_time' +
+    '&limit=200&access_token=' +
+    encodeURIComponent(token)
+
+  const res = $http.send({ url: url, method: 'GET', timeout: 40 })
+  if (res.statusCode !== 200) {
+    return e.json(502, { ok: false, status: res.statusCode, erro: 'meta recusou' })
+  }
+  const j = res.json || {}
+  const lista = []
+  for (const c of j.data || []) {
+    lista.push({
+      id: String(c.id || ''),
+      nome: String(c.name || ''),
+      status: String(c.status || ''),
+      efetivo: String(c.effective_status || ''),
+      objetivo: String(c.objective || ''),
+      orcamento_dia: c.daily_budget ? Number(c.daily_budget) / 100 : null,
+      criada: String(c.created_time || ''),
+      atualizada: String(c.updated_time || ''),
+    })
+  }
+  const ativas = []
+  for (const c of lista) {
+    if (c.efetivo === 'ACTIVE') ativas.push(c)
+  }
+  return e.json(200, {
+    ok: true,
+    conta: conta,
+    total: lista.length,
+    ativas: ativas.length,
+    campanhas: lista,
+  })
+})
