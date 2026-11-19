@@ -92,7 +92,7 @@ routerAdd('GET', '/backend/v1/check/meta-campanhas', (e) => {
     const urlC =
       'https://graph.facebook.com/v26.0/act_' +
       conta +
-      '/adsets?fields=id,name,campaign_id,status,effective_status,optimization_goal,destination_type,daily_budget,lifetime_budget,billing_event,promoted_object,start_time&limit=300&access_token=' +
+      '/adsets?fields=id,name,campaign_id,status,effective_status,optimization_goal,destination_type,daily_budget,lifetime_budget,billing_event,promoted_object,start_time,targeting,attribution_spec&limit=300&access_token=' +
       encodeURIComponent(token)
     const resC = $http.send({ url: urlC, method: 'GET', timeout: 40 })
     const jc = resC.json || {}
@@ -110,9 +110,39 @@ routerAdd('GET', '/backend/v1/check/meta-campanhas', (e) => {
         orcamento_total: a.lifetime_budget ? Number(a.lifetime_budget) / 100 : null,
         iniciado: String(a.start_time || ''),
         promovido: a.promoted_object || null,
+        segmentacao: a.targeting || null,
+        atribuicao: a.attribution_spec || null,
       })
     }
   } catch (eC) {}
+
+  // Anuncios (as pecas): mostra o que DIFERE entre campanhas que tem o mesmo objetivo
+  const anuncios = []
+  try {
+    const urlA =
+      'https://graph.facebook.com/v26.0/act_' +
+      conta +
+      '/ads?fields=id,name,campaign_id,adset_id,status,effective_status,created_time,creative{id,name,title,body,call_to_action_type,object_story_spec}&limit=300&access_token=' +
+      encodeURIComponent(token)
+    const resA = $http.send({ url: urlA, method: 'GET', timeout: 40 })
+    const ja = resA.json || {}
+    for (const d of ja.data || []) {
+      const cr = d.creative || {}
+      anuncios.push({
+        id: String(d.id || ''),
+        nome: String(d.name || ''),
+        campanha_id: String(d.campaign_id || ''),
+        conjunto_id: String(d.adset_id || ''),
+        status: String(d.status || ''),
+        efetivo: String(d.effective_status || ''),
+        criado: String(d.created_time || ''),
+        criativo_id: String(cr.id || ''),
+        titulo: String(cr.title || ''),
+        corpo: String(cr.body || ''),
+        cta: String(cr.call_to_action_type || ''),
+      })
+    }
+  } catch (eA) {}
 
   const ativas = []
   for (const c of lista) {
@@ -125,5 +155,6 @@ routerAdd('GET', '/backend/v1/check/meta-campanhas', (e) => {
     ativas: ativas.length,
     campanhas: lista,
     conjuntos: conjuntos,
+    anuncios: anuncios,
   })
 })
