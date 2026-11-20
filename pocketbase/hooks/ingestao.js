@@ -564,19 +564,49 @@ routerAdd('POST', '/backend/v1/ingest', (e) => {
     let gravados = 0
     for (const r of linhas) {
       if (!r.data) continue
+      // DEFEITO CORRIGIDO (20/11): a busca do registro existente trazia uma
+      // PÁGINA de 50 registros da campanha SEM recorte de data e comparava a
+      // data em JS. Numa campanha com mais de 50 dias gravados (a Movienari tem
+      // 80+) a data procurada ficava fora da página, o upsert não achava o
+      // registro, tentava CRIAR e o índice único (origem, canal, campanha_id,
+      // data) recusava — derrubando o LOTE INTEIRO com 500. Era isso que fazia
+      // a ingestão diária falhar desde 19/11. Agora a data vai no filtro.
       const filtro =
         "origem='api' && canal='" +
         fonte +
         "' && campanha_id='" +
         r.campanhaId +
-        "'" +
-        (idEmpresaIngest !== '' ? " && empresa='" + idEmpresaIngest + "'" : '')
-      const candidatos = e.app.findRecordsByFilter(col, filtro, '', 50, 0)
+        "' && data >= '" +
+        r.data +
+        " 00:00:00' && data <= '" +
+        r.data +
+        " 23:59:59.999Z'"
       let rec = null
+      const candidatos = e.app.findRecordsByFilter(col, filtro, '', 5, 0)
       for (const c of candidatos) {
         if (String(c.get('data')).slice(0, 10) === r.data) {
           rec = e.app.findRecordById(col, c.id)
           break
+        }
+      }
+      // O índice único NÃO inclui empresa: o mesmo dia pode existir gravado com
+      // `empresa` vazia (carga antiga) e escapar de um filtro por empresa.
+      if (!rec) {
+        let cand = []
+        try {
+          cand = e.app.findRecordsByFilter(
+            col,
+            "origem='api' && canal='" + fonte + "' && campanha_id='" + r.campanhaId + "'",
+            '',
+            400,
+            0,
+          )
+        } catch (eC2) {}
+        for (const c of cand) {
+          if (String(c.get('data')).slice(0, 10) === r.data) {
+            rec = e.app.findRecordById(col, c.id)
+            break
+          }
         }
       }
       if (!rec) {
