@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-20T12:29:36.589Z",
+  "generatedAt": "2026-11-20T12:33:03.237Z",
   "collections": [
     {
       "name": "users",
@@ -230,7 +230,8 @@
             "conectado",
             "nao_conectado",
             "erro_autenticacao",
-            "sem_dados"
+            "sem_dados",
+            "erro_api"
           ]
         },
         {
