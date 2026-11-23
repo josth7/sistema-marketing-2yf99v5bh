@@ -48,3 +48,55 @@ routerAdd(
   },
   $apis.requireAuth(),
 )
+
+// GET /backend/v1/fixtures/elenco/estado — conferência do elenco (só leitura):
+// quantos leads fixture do fechamento existem na TESTE e se a conexão está ligada.
+routerAdd(
+  'GET',
+  '/backend/v1/fixtures/elenco/estado',
+  (e) => {
+    if (!e.auth) return e.json(401, { ok: false, erro: 'autenticação obrigatória' })
+    const email = String(e.auth.getString('email') || '').toLowerCase()
+    if (email.indexOf('.fixture.fechamento@') < 0) {
+      return e.json(403, { ok: false, erro: 'só contas do elenco de teste' })
+    }
+    var leads = []
+    try {
+      leads = $app.findRecordsByFilter(
+        'crm_leads',
+        "nome~'FIXTURE fechamento lead' && fixture=true",
+        '',
+        20,
+        0,
+      )
+    } catch (eL) {}
+    var ligada = null
+    try {
+      const vs = $app.findRecordsByFilter(
+        'users',
+        "email='vendedor.fixture.fechamento@haisan.com.br'",
+        '',
+        1,
+        0,
+      )
+      if (vs.length > 0) {
+        const cx = $app.findRecordsByFilter(
+          'whatsapp_conexoes',
+          "vendedor_user='" + vs[0].id + "' && fixture=true",
+          '',
+          1,
+          0,
+        )
+        if (cx.length > 0) ligada = cx[0].getBool('ativo')
+      }
+    } catch (eC) {}
+    return e.json(200, {
+      ok: true,
+      leads: leads.length,
+      leads_com_empresa: leads.filter((l) => String(l.get('empresa') || '') !== '').length,
+      conexao_ligada: ligada,
+      email_como_propriedade_tem_fixture: String(e.auth.email || '').indexOf('.fixture.') >= 0,
+    })
+  },
+  $apis.requireAuth(),
+)
