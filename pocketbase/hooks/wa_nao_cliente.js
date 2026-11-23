@@ -81,6 +81,53 @@ routerAdd(
 
     const app = $app
     const hoje = new Date().toISOString().slice(0, 10)
+    // SPEC-4-003 (RN-4-07, 23/11): rota que GRAVA exige ação de gravação (antes bastava login ou leitura)
+    var podeGravarS43 = false
+    try {
+      const hojeS43 = new Date().toISOString().slice(0, 10)
+      const lerS43 = (r) => {
+        try {
+          return Array.isArray(r) && r.length > 0 && typeof r[0] === 'number'
+            ? JSON.parse(String.fromCharCode.apply(null, r))
+            : typeof r === 'string'
+              ? JSON.parse(r)
+              : r || []
+        } catch (x) {
+          return []
+        }
+      }
+      for (const gS43 of $app.findRecordsByFilter(
+        'access_grants',
+        "user_id='" + e.auth.id + "' && revoked_at=''",
+        '',
+        60,
+        0,
+      )) {
+        const deS43 = String(gS43.get('valid_from') || ''),
+          ateS43 = String(gS43.get('valid_until') || '')
+        if (
+          (deS43 !== '' && deS43.slice(0, 10) > hojeS43) ||
+          (ateS43 !== '' && ateS43.slice(0, 10) < hojeS43)
+        )
+          continue
+        const aS43 = lerS43(gS43.get('actions')),
+          scS43 = lerS43(gS43.get('scope_accounts')),
+          papelS43 = String(gS43.get('role') || '')
+        if (
+          papelS43 === 'management' ||
+          papelS43 === 'gestao' ||
+          (Array.isArray(scS43) && scS43.indexOf('*') >= 0)
+        )
+          podeGravarS43 = true
+        if (
+          Array.isArray(aS43) &&
+          ['write_leads', 'manage_leads'].some((x) => aS43.indexOf(x) >= 0)
+        )
+          podeGravarS43 = true
+      }
+    } catch (eS43) {}
+    if (!podeGravarS43)
+      return e.json(403, { ok: false, erro: 'sem permissão para alterar (write_leads)' })
 
     // ---------- permissão: quem atende a conversa ou a gestão ----------
     var pode = false
@@ -253,12 +300,63 @@ routerAdd(
 
     if (!e.auth) return e.json(401, { ok: false, erro: 'autenticação obrigatória' })
 
+    // SPEC-4-003 (CA-4-11/CA-4-34, 23/11): a lista "Outros" traz nome e
+    // telefone de contatos. Antes bastava estar logado e vinha a base inteira,
+    // de todas as empresas. Agora: exige read_conversas, filtra pela empresa
+    // ativa e aplica a carteira (vendedor vê só conversas das conexões dele ou
+    // de leads dele; gestão e escopo '*' veem a empresa).
+    var temConvO = false
+    var veEmpresaO = false
+    try {
+      const hojeO = new Date().toISOString().slice(0, 10)
+      const gsO = $app.findRecordsByFilter(
+        $app.findCollectionByNameOrId('access_grants'),
+        "user_id='" + e.auth.id + "' && revoked_at=''",
+        '',
+        60,
+        0,
+      )
+      for (const gO of gsO) {
+        const deO = String(gO.get('valid_from') || '')
+        const ateO = String(gO.get('valid_until') || '')
+        if (deO !== '' && deO.slice(0, 10) > hojeO) continue
+        if (ateO !== '' && ateO.slice(0, 10) < hojeO) continue
+        var aO = []
+        var scO = []
+        try {
+          const rAO = gO.get('actions')
+          aO =
+            Array.isArray(rAO) && rAO.length > 0 && typeof rAO[0] === 'number'
+              ? JSON.parse(String.fromCharCode.apply(null, rAO))
+              : typeof rAO === 'string'
+                ? JSON.parse(rAO)
+                : rAO || []
+          const rSO = gO.get('scope_accounts')
+          scO =
+            Array.isArray(rSO) && rSO.length > 0 && typeof rSO[0] === 'number'
+              ? JSON.parse(String.fromCharCode.apply(null, rSO))
+              : typeof rSO === 'string'
+                ? JSON.parse(rSO)
+                : rSO || []
+        } catch (ePO) {}
+        if (!Array.isArray(aO) || aO.indexOf('read_conversas') < 0) continue
+        temConvO = true
+        const papelO = String(gO.get('role') || '')
+        if (papelO === 'management' || papelO === 'gestao') veEmpresaO = true
+        if (Array.isArray(scO) && scO.indexOf('*') >= 0) veEmpresaO = true
+      }
+    } catch (eGO) {}
+    if (!temConvO) {
+      return e.json(403, { ok: false, erro: 'sem permissão para ver conversas (read_conversas)' })
+    }
+    if (empresaAtiva === '') return e.json(403, { ok: false, erro: 'sem empresa ativa' })
+
     const out = { ok: true, total: 0, itens: [] }
     var convs = []
     try {
       convs = $app.findRecordsByFilter(
         $app.findCollectionByNameOrId('whatsapp_conversas'),
-        'nao_cliente=true',
+        "nao_cliente=true && empresa='" + empresaAtiva.replace(/'/g, '') + "'",
         '',
         500,
         0,
@@ -267,6 +365,37 @@ routerAdd(
       out.ok = false
       out.erro = String(e0).slice(0, 140)
       return e.json(200, out)
+    }
+
+    // carteira do vendedor: conexões dele e leads dele
+    if (!veEmpresaO) {
+      const minhasCx = {}
+      try {
+        for (const cxO of $app.findRecordsByFilter(
+          $app.findCollectionByNameOrId('whatsapp_conexoes'),
+          "vendedor_user='" + e.auth.id + "'",
+          '',
+          50,
+          0,
+        )) {
+          minhasCx[cxO.id] = true
+        }
+      } catch (eCxO) {}
+      const daCarteira = []
+      for (const cO of convs) {
+        var minhaO = minhasCx[String(cO.get('conexao') || '')] === true
+        if (!minhaO) {
+          const lidO = String(cO.get('lead') || '')
+          if (lidO !== '') {
+            try {
+              const lO = $app.findRecordById('crm_leads', lidO)
+              if (String(lO.get('owner_id') || '') === e.auth.id) minhaO = true
+            } catch (eLO) {}
+          }
+        }
+        if (minhaO) daCarteira.push(cO)
+      }
+      convs = daCarteira
     }
 
     const nomesCx = {}
