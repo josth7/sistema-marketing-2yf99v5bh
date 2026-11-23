@@ -138,7 +138,8 @@ routerAdd(
 
     // ---------- cargo → ações ----------
     const CARGOS = {
-      vendedor: ['read_leads', 'read_conversas'],
+      // SPEC-4-003 (RN-4-07): mover e marcar o próprio lead é gravação
+      vendedor: ['read_leads', 'read_conversas', 'write_leads'],
       marketing: [
         'read_metrics',
         'read_leads',
@@ -182,6 +183,50 @@ routerAdd(
     }
     const acoes = CARGOS[cargo]
     const escopo = cargo === 'gestao' ? ['*'] : []
+    // SPEC-4-003 (CA-4-35, RN-4-08/RN-4-09): grant de agência nunca leva gravação;
+    // read_conversas só com o interruptor da empresa ligado na Administração
+    if (cargo === 'agencia') {
+      const proibS43 = acoes.filter(
+        (a) =>
+          String(a).indexOf('manage_') === 0 ||
+          String(a).indexOf('write_') === 0 ||
+          a === 'request_analysis' ||
+          a === 'reply_conversas',
+      )
+      if (proibS43.length > 0) {
+        return e.json(422, {
+          ok: false,
+          erro: 'acao_proibida_para_agencia',
+          detalhe: 'agência só visualiza; não pode ter: ' + proibS43.join(', '),
+        })
+      }
+      if (acoes.indexOf('read_conversas') >= 0) {
+        var ligS43 = false
+        try {
+          var ultS43 = null
+          for (const rS43 of $app.findRecordsByFilter(
+            'admin_config',
+            "empresa='" +
+              String(empresaAtiva).replace(/'/g, '') +
+              "' && observacao='agencia_le_conversas'",
+            '',
+            500,
+            0,
+          )) {
+            if (!ultS43 || String(rS43.get('created')) > String(ultS43.get('created')))
+              ultS43 = rS43
+          }
+          ligS43 = !!ultS43 && ultS43.get('agencia_le_conversas') === true
+        } catch (eLS43) {}
+        if (!ligS43) {
+          return e.json(422, {
+            ok: false,
+            erro: 'acao_proibida_para_agencia',
+            detalhe: 'ler conversas de clientes está desligado na Administração (CL-040)',
+          })
+        }
+      }
+    }
 
     // ---------- e-mail já existe? ----------
     try {

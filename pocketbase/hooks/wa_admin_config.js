@@ -124,6 +124,13 @@ routerAdd(
     })
 
     for (const v of vs) {
+      // SPEC-4-003: os registros do interruptor da agência (versao 0) não são
+      // versões desta tela
+      if (
+        String(v.get('observacao') || '') === 'agencia_le_conversas' &&
+        Number(v.get('versao') || 0) <= 0
+      )
+        continue
       const item = {
         id: v.id,
         versao: Number(v.get('versao') || 0),
@@ -510,6 +517,256 @@ routerAdd(
     } catch (e2) {
       return e.json(500, { ok: false, erro: String(e2).slice(0, 140) })
     }
+  },
+  $apis.requireAuth(),
+)
+
+// ==================== INTERRUPTOR: AGÊNCIA LÊ CONVERSAS (SPEC-4-003) ====================
+// "Agência pode ler conversas de clientes" — decisão da empresa (CL-040),
+// padrão DESLIGADO. É POR EMPRESA (a empresa ativa de quem mexe): cada mudança
+// grava um registro em admin_config com `empresa`, `observacao='agencia_le_conversas'`
+// e `versao=0` (fora da sequência global de versões desta tela), acrescenta ou
+// retira `read_conversas` SÓ dos grants ativos `role='agencia'` daquela empresa
+// e registra em access_audit (quem, quando, valor). Tudo numa transação: se
+// algo falha, nada fica salvo pela metade.
+//   GET  /backend/v1/admin/agencia-conversas            → { ligado, empresa, historico }
+//   POST /backend/v1/admin/agencia-conversas {ligado}   → liga/desliga
+// Exige manage_access.
+routerAdd(
+  'GET',
+  '/backend/v1/admin/agencia-conversas',
+  (e) => {
+    if (!e.auth) return e.json(401, { ok: false, erro: 'autenticação obrigatória' })
+    const lerI = (r) => {
+      try {
+        if (Array.isArray(r) && r.length > 0 && typeof r[0] === 'number') {
+          return JSON.parse(String.fromCharCode.apply(null, r))
+        }
+        if (typeof r === 'string') return r === '' ? [] : JSON.parse(r)
+        return r || []
+      } catch (x) {
+        return []
+      }
+    }
+    const hojeI = new Date().toISOString().slice(0, 10)
+    var empresaAtiva = ''
+    var podeI = false
+    try {
+      const pedidaI = String(e.request.header.get('X-Empresa') || '')
+      const empGrantI = []
+      var ehDonoI = false
+      for (const gI of $app.findRecordsByFilter(
+        'access_grants',
+        "user_id='" + e.auth.id + "' && revoked_at=''",
+        '',
+        60,
+        0,
+      )) {
+        const empGI = String(gI.get('empresa') || '')
+        if (empGI !== '' && empGrantI.indexOf(empGI) < 0) empGrantI.push(empGI)
+        const scI = lerI(gI.get('scope_accounts'))
+        if (Array.isArray(scI) && scI.indexOf('*') >= 0) ehDonoI = true
+        const deI = String(gI.get('valid_from') || '')
+        const ateI = String(gI.get('valid_until') || '')
+        if (deI !== '' && deI.slice(0, 10) > hojeI) continue
+        if (ateI !== '' && ateI.slice(0, 10) < hojeI) continue
+        const aI = lerI(gI.get('actions'))
+        if (Array.isArray(aI) && aI.indexOf('manage_access') >= 0) podeI = true
+      }
+      if (pedidaI !== '') {
+        if (!ehDonoI && empGrantI.indexOf(pedidaI) < 0) {
+          return e.json(403, { ok: false, erro: 'sem acesso a esta empresa' })
+        }
+        empresaAtiva = pedidaI
+      } else if (empGrantI.length > 0) {
+        empresaAtiva = empGrantI[0]
+      } else {
+        const esI = $app.findRecordsByFilter('empresas', 'ativa=true', '', 1, 0)
+        if (esI.length > 0) empresaAtiva = esI[0].id
+      }
+    } catch (eEmpI) {}
+    if (!podeI)
+      return e.json(403, { ok: false, erro: 'sem permissão para alterar (manage_access)' })
+    if (empresaAtiva === '') return e.json(403, { ok: false, erro: 'sem empresa ativa' })
+
+    const empQ = empresaAtiva.replace(/'/g, '')
+    var ult = null
+    try {
+      for (const r of $app.findRecordsByFilter(
+        'admin_config',
+        "empresa='" + empQ + "' && observacao='agencia_le_conversas'",
+        '',
+        500,
+        0,
+      )) {
+        if (!ult || String(r.get('created')) > String(ult.get('created'))) ult = r
+      }
+    } catch (eR) {}
+    const historico = []
+    try {
+      for (const a of $app.findRecordsByFilter(
+        'access_audit',
+        "acao='agencia_le_conversas' && empresa='" + empQ + "'",
+        '',
+        200,
+        0,
+      )) {
+        const d = lerI(a.get('detalhe'))
+        var autor = ''
+        try {
+          autor = String(
+            $app.findRecordById('users', String(a.get('actor') || '')).get('name') || '',
+          )
+        } catch (eU) {}
+        historico.push({
+          quando: String(a.get('at') || '').slice(0, 19),
+          ligado: !!(d && d.ligado === true),
+          grants: d && d.grants !== undefined ? d.grants : null,
+          autor: autor,
+        })
+      }
+    } catch (eA) {}
+    historico.sort(function (x, y) {
+      return String(y.quando).localeCompare(String(x.quando))
+    })
+    return e.json(200, {
+      ok: true,
+      empresa: empresaAtiva,
+      ligado: !!ult && ult.get('agencia_le_conversas') === true,
+      historico: historico,
+      aviso: 'Conversas têm dados pessoais de clientes. Padrão: desligado.',
+    })
+  },
+  $apis.requireAuth(),
+)
+
+routerAdd(
+  'POST',
+  '/backend/v1/admin/agencia-conversas',
+  (e) => {
+    if (!e.auth) return e.json(401, { ok: false, erro: 'autenticação obrigatória' })
+    const lerI = (r) => {
+      try {
+        if (Array.isArray(r) && r.length > 0 && typeof r[0] === 'number') {
+          return JSON.parse(String.fromCharCode.apply(null, r))
+        }
+        if (typeof r === 'string') return r === '' ? [] : JSON.parse(r)
+        return r || []
+      } catch (x) {
+        return []
+      }
+    }
+    const hojeI = new Date().toISOString().slice(0, 10)
+    var empresaAtiva = ''
+    var podeI = false
+    try {
+      const pedidaI = String(e.request.header.get('X-Empresa') || '')
+      const empGrantI = []
+      var ehDonoI = false
+      for (const gI of $app.findRecordsByFilter(
+        'access_grants',
+        "user_id='" + e.auth.id + "' && revoked_at=''",
+        '',
+        60,
+        0,
+      )) {
+        const empGI = String(gI.get('empresa') || '')
+        if (empGI !== '' && empGrantI.indexOf(empGI) < 0) empGrantI.push(empGI)
+        const scI = lerI(gI.get('scope_accounts'))
+        if (Array.isArray(scI) && scI.indexOf('*') >= 0) ehDonoI = true
+        const deI = String(gI.get('valid_from') || '')
+        const ateI = String(gI.get('valid_until') || '')
+        if (deI !== '' && deI.slice(0, 10) > hojeI) continue
+        if (ateI !== '' && ateI.slice(0, 10) < hojeI) continue
+        const aI = lerI(gI.get('actions'))
+        if (Array.isArray(aI) && aI.indexOf('manage_access') >= 0) podeI = true
+      }
+      if (pedidaI !== '') {
+        if (!ehDonoI && empGrantI.indexOf(pedidaI) < 0) {
+          return e.json(403, { ok: false, erro: 'sem acesso a esta empresa' })
+        }
+        empresaAtiva = pedidaI
+      } else if (empGrantI.length > 0) {
+        empresaAtiva = empGrantI[0]
+      } else {
+        const esI = $app.findRecordsByFilter('empresas', 'ativa=true', '', 1, 0)
+        if (esI.length > 0) empresaAtiva = esI[0].id
+      }
+    } catch (eEmpI) {}
+    if (!podeI)
+      return e.json(403, { ok: false, erro: 'sem permissão para alterar (manage_access)' })
+    if (empresaAtiva === '') return e.json(403, { ok: false, erro: 'sem empresa ativa' })
+
+    var body = {}
+    try {
+      body = e.requestInfo().body || {}
+    } catch (eB) {}
+    if (body.ligado !== true && body.ligado !== false) {
+      return e.json(422, {
+        ok: false,
+        erro: 'entrada inválida',
+        campos: { ligado: 'use true ou false' },
+      })
+    }
+    const ligar = body.ligado === true
+    var nomeAutor = ''
+    try {
+      nomeAutor = String($app.findRecordById('users', e.auth.id).get('name') || '')
+    } catch (eN) {}
+    const empQ = empresaAtiva.replace(/'/g, '')
+    const agoraI = new Date().toISOString()
+    var alterados = 0
+    try {
+      $app.runInTransaction((txApp) => {
+        const cfg = new Record(txApp.findCollectionByNameOrId('admin_config'))
+        cfg.set('versao', 0)
+        cfg.set('empresa', empresaAtiva)
+        cfg.set('observacao', 'agencia_le_conversas')
+        cfg.set('agencia_le_conversas', ligar)
+        cfg.set('autor_id', e.auth.id)
+        cfg.set('autor_nome', nomeAutor)
+        txApp.save(cfg)
+        for (const g of txApp.findRecordsByFilter(
+          'access_grants',
+          "role='agencia' && revoked_at='' && empresa='" + empQ + "'",
+          '',
+          200,
+          0,
+        )) {
+          const antes = lerI(g.get('actions'))
+          if (!Array.isArray(antes)) continue
+          const tem = antes.indexOf('read_conversas') >= 0
+          if (ligar === tem) continue
+          const depois = ligar
+            ? antes.concat(['read_conversas'])
+            : antes.filter(function (a) {
+                return a !== 'read_conversas'
+              })
+          g.set('actions', JSON.stringify(depois))
+          txApp.save(g)
+          alterados++
+        }
+        const au = new Record(txApp.findCollectionByNameOrId('access_audit'))
+        au.set('at', agoraI)
+        au.set('actor', e.auth.id)
+        au.set('acao', 'agencia_le_conversas')
+        au.set('alvo', empresaAtiva)
+        au.set('detalhe', { ligado: ligar, grants: alterados, config: cfg.id })
+        au.set('empresa', empresaAtiva)
+        txApp.save(au)
+      })
+    } catch (eT) {
+      return e.json(500, {
+        ok: false,
+        erro: 'não consegui salvar (nada foi alterado): ' + String(eT).slice(0, 140),
+      })
+    }
+    return e.json(200, {
+      ok: true,
+      empresa: empresaAtiva,
+      ligado: ligar,
+      grants_alterados: alterados,
+    })
   },
   $apis.requireAuth(),
 )

@@ -90,8 +90,30 @@ routerAdd(
         if (cx.length > 0) ligada = cx[0].getBool('ativo')
       }
     } catch (eC) {}
+    // SPEC-4-003: ações (só os nomes) do grant ativo da agência real da Haisan,
+    // para a prova conferir que o interruptor da TESTE não mexe nele
+    var agenciaReal = null
+    try {
+      const gsAR = $app.findRecordsByFilter(
+        'access_grants',
+        "role='agencia' && revoked_at='' && empresa='466e6h3zvebl0rf'",
+        '',
+        5,
+        0,
+      )
+      if (gsAR.length > 0) {
+        const rAR = gsAR[0].get('actions')
+        agenciaReal =
+          Array.isArray(rAR) && rAR.length > 0 && typeof rAR[0] === 'number'
+            ? JSON.parse(String.fromCharCode.apply(null, rAR))
+            : typeof rAR === 'string'
+              ? JSON.parse(rAR)
+              : rAR || []
+      }
+    } catch (eAR) {}
     return e.json(200, {
       ok: true,
+      agencia_real_acoes: agenciaReal,
       leads: leads.length,
       leads_com_empresa: leads.filter((l) => String(l.get('empresa') || '') !== '').length,
       conexao_ligada: ligada,
