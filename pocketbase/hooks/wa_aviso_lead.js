@@ -200,8 +200,17 @@ cronAdd('wa_aviso_lead_novo', '*/5 * * * *', () => {
     var esperandoRobo = 0
     for (const l of todos) {
       const ow = String(l.get('owner_id') || '')
-      // sem dono OU com dono que não atende
-      if (ow !== '' && idsValidos[ow] === true) continue
+      // ===== CORREÇÃO (23/11, relatado pelo dono) =====
+      // Antes: lead COM dono válido era PULADO. O aviso existia só como
+      // consequência de uma distribuição — então, quando o lead já nascia com
+      // dono (rodízio na criação), o vendedor NUNCA era avisado, e sem erro.
+      // Foi o que aconteceu em 20 e 21/11.
+      //
+      // Agora: lead com dono válido também entra aqui, só para AVISAR. O
+      // `if (ja avisado) continue` logo abaixo usa a dedupe, então continua
+      // avisando uma vez só. A distribuição continua sendo feita apenas para
+      // quem não tem dono (o bloco de pedido de transferência mais adiante).
+      var jaTemDonoValido = ow !== '' && idsValidos[ow] === true
       const criado = String(l.get('created') || '')
       if (criado === '') continue
       var idade = agora - new Date(criado).getTime()
@@ -248,19 +257,24 @@ cronAdd('wa_aviso_lead_novo', '*/5 * * * *', () => {
       // aplica carteira → menor carga e grava uma vez só. Antes ele escolhia
       // aqui e o robô escolhia no `wa_roteiro_cron`, cada um com sua conta: em
       // 04/11 o mesmo lead apareceu para duas vendedoras.
-      try {
-        const colTr = $app.findCollectionByNameOrId('whatsapp_transferencias')
-        const tr = new Record(colTr)
-        tr.set('lead', l.id)
-        tr.set('origem_pedido', 'botao')
-        tr.set('motivo', 'primeiro_contato')
-        tr.set('simulacao', false)
-        tr.set('fixture', false)
-        tr.set('detalhe', 'distribuicao automatica do lead novo (24h)')
-        $app.save(tr)
-        distribuidos++
-      } catch (e3) {
-        continue
+      // 23/11: só PEDE distribuição quando o lead NÃO tem dono válido.
+      // Lead que já nasceu com dono é apenas avisado — pedir transferência
+      // dele trocaria o dono por engano.
+      if (!jaTemDonoValido) {
+        try {
+          const colTr = $app.findCollectionByNameOrId('whatsapp_transferencias')
+          const tr = new Record(colTr)
+          tr.set('lead', l.id)
+          tr.set('origem_pedido', 'botao')
+          tr.set('motivo', 'primeiro_contato')
+          tr.set('simulacao', false)
+          tr.set('fixture', false)
+          tr.set('detalhe', 'distribuicao automatica do lead novo (24h)')
+          $app.save(tr)
+          distribuidos++
+        } catch (e3) {
+          continue
+        }
       }
 
       // evento na trilha do lead
@@ -296,6 +310,9 @@ cronAdd('wa_aviso_lead_novo', '*/5 * * * *', () => {
         const ldConf = $app.findRecordById('crm_leads', l.id)
         donoGravado = String(ldConf.get('owner_id') || '')
       } catch (eConf) {}
+      // 23/11: se o lead JÁ tinha dono válido, não houve pedido novo — o dono
+      // confirmado é o que já estava lá.
+      if (jaTemDonoValido && donoGravado === '') donoGravado = ow
 
       if (donoGravado === '') {
         // conta as tentativas desta lead (eventos de falha)
