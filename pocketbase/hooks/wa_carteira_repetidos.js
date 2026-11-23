@@ -105,7 +105,7 @@ routerAdd(
         if (Array.isArray(esc) && esc.indexOf('*') >= 0) ehGestao = true
       }
     } catch (e0) {}
-    if (!ehGestao) return e.json(404, { ok: false, erro: 'não encontrado' })
+    if (!ehGestao) return e.json(403, { ok: false, erro: 'só a gestão (escopo de gestão)' })
 
     // ---------- lê a carteira UMA vez ----------
     var cart = []
@@ -263,7 +263,7 @@ routerAdd(
         if (Array.isArray(esc) && esc.indexOf('*') >= 0) ehGestao = true
       }
     } catch (e0) {}
-    if (!ehGestao) return e.json(404, { ok: false, erro: 'não encontrado' })
+    if (!ehGestao) return e.json(403, { ok: false, erro: 'só a gestão (escopo de gestão)' })
 
     var body = {}
     try {

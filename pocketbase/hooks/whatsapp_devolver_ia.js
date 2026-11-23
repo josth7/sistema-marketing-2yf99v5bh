@@ -63,6 +63,55 @@ routerAdd('POST', '/backend/v1/whatsapp/conversas/{id}/devolver-ia', (e) => {
 
   const uid = String(e.auth ? e.auth.id : '')
   if (uid === '') return e.json(401, { ok: false, erro: 'sem_sessao' })
+  // SPEC-4-003 (RN-4-07, 23/11): rota que GRAVA exige ação de gravação (antes bastava login ou leitura)
+  var podeGravarS43 = false
+  try {
+    const hojeS43 = new Date().toISOString().slice(0, 10)
+    const lerS43 = (r) => {
+      try {
+        return Array.isArray(r) && r.length > 0 && typeof r[0] === 'number'
+          ? JSON.parse(String.fromCharCode.apply(null, r))
+          : typeof r === 'string'
+            ? JSON.parse(r)
+            : r || []
+      } catch (x) {
+        return []
+      }
+    }
+    for (const gS43 of $app.findRecordsByFilter(
+      'access_grants',
+      "user_id='" + e.auth.id + "' && revoked_at=''",
+      '',
+      60,
+      0,
+    )) {
+      const deS43 = String(gS43.get('valid_from') || ''),
+        ateS43 = String(gS43.get('valid_until') || '')
+      if (
+        (deS43 !== '' && deS43.slice(0, 10) > hojeS43) ||
+        (ateS43 !== '' && ateS43.slice(0, 10) < hojeS43)
+      )
+        continue
+      const aS43 = lerS43(gS43.get('actions')),
+        scS43 = lerS43(gS43.get('scope_accounts')),
+        papelS43 = String(gS43.get('role') || '')
+      if (
+        papelS43 === 'management' ||
+        papelS43 === 'gestao' ||
+        (Array.isArray(scS43) && scS43.indexOf('*') >= 0)
+      )
+        podeGravarS43 = true
+      if (
+        Array.isArray(aS43) &&
+        ['reply_conversas', 'manage_atendimento', 'write_leads', 'manage_leads'].some(
+          (x) => aS43.indexOf(x) >= 0,
+        )
+      )
+        podeGravarS43 = true
+    }
+  } catch (eS43) {}
+  if (!podeGravarS43)
+    return e.json(403, { ok: false, erro: 'sem permissão para alterar (reply_conversas)' })
 
   const conversaId = String(e.request.pathValue('id') || '')
   if (conversaId === '') return e.json(400, { ok: false, erro: 'conversa_obrigatoria' })

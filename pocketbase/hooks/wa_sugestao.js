@@ -85,6 +85,91 @@ routerAdd(
     } catch (e0) {
       return e.json(404, { ok: false, erro: 'conversa não encontrada' })
     }
+    // SPEC-4-003 (RN-4-11a): sugestão traz o texto da última mensagem do
+    // cliente — exige read_conversas e, para vendedor, a carteira dele
+    // SPEC-4-003 (RN-4-07, 23/11): conteúdo de conversa exige read_conversas (RN-4-11a)
+    var podeLerSg = false
+    try {
+      const hojeSg = new Date().toISOString().slice(0, 10)
+      const lerSg = (r) => {
+        try {
+          return Array.isArray(r) && r.length > 0 && typeof r[0] === 'number'
+            ? JSON.parse(String.fromCharCode.apply(null, r))
+            : typeof r === 'string'
+              ? JSON.parse(r)
+              : r || []
+        } catch (x) {
+          return []
+        }
+      }
+      for (const gSg of $app.findRecordsByFilter(
+        'access_grants',
+        "user_id='" + e.auth.id + "' && revoked_at=''",
+        '',
+        60,
+        0,
+      )) {
+        const deSg = String(gSg.get('valid_from') || ''),
+          ateSg = String(gSg.get('valid_until') || '')
+        if (
+          (deSg !== '' && deSg.slice(0, 10) > hojeSg) ||
+          (ateSg !== '' && ateSg.slice(0, 10) < hojeSg)
+        )
+          continue
+        const aSg = lerSg(gSg.get('actions')),
+          scSg = lerSg(gSg.get('scope_accounts')),
+          papelSg = String(gSg.get('role') || '')
+        if (
+          papelSg === 'management' ||
+          papelSg === 'gestao' ||
+          (Array.isArray(scSg) && scSg.indexOf('*') >= 0)
+        )
+          podeLerSg = true
+        if (Array.isArray(aSg) && ['read_conversas'].some((x) => aSg.indexOf(x) >= 0))
+          podeLerSg = true
+      }
+    } catch (eSg) {}
+    if (!podeLerSg)
+      return e.json(403, { ok: false, erro: 'sem permissão para ver conversas (read_conversas)' })
+    var carteiraSg = false
+    try {
+      for (const gSg2 of $app.findRecordsByFilter(
+        'access_grants',
+        "user_id='" + e.auth.id + "' && revoked_at=''",
+        '',
+        60,
+        0,
+      )) {
+        const papelSg2 = String(gSg2.get('role') || '')
+        var scSg2 = []
+        try {
+          const rSg2 = gSg2.get('scope_accounts')
+          scSg2 =
+            Array.isArray(rSg2) && rSg2.length > 0 && typeof rSg2[0] === 'number'
+              ? JSON.parse(String.fromCharCode.apply(null, rSg2))
+              : typeof rSg2 === 'string'
+                ? JSON.parse(rSg2)
+                : rSg2 || []
+        } catch (eSg2) {}
+        if (
+          papelSg2 === 'management' ||
+          papelSg2 === 'gestao' ||
+          (Array.isArray(scSg2) && scSg2.indexOf('*') >= 0)
+        )
+          carteiraSg = true
+      }
+      if (!carteiraSg) {
+        const cxSg = $app.findRecordById('whatsapp_conexoes', String(cv.get('conexao') || ''))
+        if (String(cxSg.get('vendedor_user') || '') === e.auth.id) carteiraSg = true
+      }
+    } catch (eCxSg) {}
+    if (!carteiraSg && String(cv.get('lead') || '') !== '') {
+      try {
+        const lSg = $app.findRecordById('crm_leads', String(cv.get('lead')))
+        if (String(lSg.get('owner_id') || '') === e.auth.id) carteiraSg = true
+      } catch (eLSg) {}
+    }
+    if (!carteiraSg) return e.json(403, { ok: false, erro: 'esta conversa não é da sua carteira' })
 
     // ---------- mensagens (vinculo por conexao + telefone) ----------
     var msgs = []
@@ -430,6 +515,50 @@ routerAdd(
     } catch (eEmpW) {}
 
     if (!e.auth) return e.json(401, { ok: false, erro: 'autenticação obrigatória' })
+    // SPEC-4-003 (RN-4-07, 23/11): conteúdo de conversa exige read_conversas (RN-4-11a)
+    var podeLerS43 = false
+    try {
+      const hojeS43 = new Date().toISOString().slice(0, 10)
+      const lerS43 = (r) => {
+        try {
+          return Array.isArray(r) && r.length > 0 && typeof r[0] === 'number'
+            ? JSON.parse(String.fromCharCode.apply(null, r))
+            : typeof r === 'string'
+              ? JSON.parse(r)
+              : r || []
+        } catch (x) {
+          return []
+        }
+      }
+      for (const gS43 of $app.findRecordsByFilter(
+        'access_grants',
+        "user_id='" + e.auth.id + "' && revoked_at=''",
+        '',
+        60,
+        0,
+      )) {
+        const deS43 = String(gS43.get('valid_from') || ''),
+          ateS43 = String(gS43.get('valid_until') || '')
+        if (
+          (deS43 !== '' && deS43.slice(0, 10) > hojeS43) ||
+          (ateS43 !== '' && ateS43.slice(0, 10) < hojeS43)
+        )
+          continue
+        const aS43 = lerS43(gS43.get('actions')),
+          scS43 = lerS43(gS43.get('scope_accounts')),
+          papelS43 = String(gS43.get('role') || '')
+        if (
+          papelS43 === 'management' ||
+          papelS43 === 'gestao' ||
+          (Array.isArray(scS43) && scS43.indexOf('*') >= 0)
+        )
+          podeLerS43 = true
+        if (Array.isArray(aS43) && ['read_conversas'].some((x) => aS43.indexOf(x) >= 0))
+          podeLerS43 = true
+      }
+    } catch (eS43) {}
+    if (!podeLerS43)
+      return e.json(403, { ok: false, erro: 'sem permissão para ver conversas (read_conversas)' })
 
     const colCv = $app.findCollectionByNameOrId('whatsapp_conversas')
     const colMsg = $app.findCollectionByNameOrId('whatsapp_mensagens')

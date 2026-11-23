@@ -267,7 +267,8 @@ routerAdd(
         // Antes só manage_leads passava — e o vendedor só tem read_leads, então
         // ele recebia 403 numa venda da própria carteira (relato da Anézia).
         if (a.indexOf('manage_leads') >= 0 || a.indexOf('manage_metrics') >= 0) temManage = true
-        if (a.indexOf('read_leads') >= 0) temLeitura = true
+        // SPEC-4-003 (RN-4-07): registrar valor é gravação — exige write_leads
+        if (a.indexOf('write_leads') >= 0) temLeitura = true
         const sc = lerB(g.get('scope_accounts'))
         if (Array.isArray(sc) && sc.indexOf('*') >= 0) temTudo = true
       }
