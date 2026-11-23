@@ -121,6 +121,10 @@ routerAdd(
       if (sa.indexOf('*') >= 0) temTudo = true
       for (const c of sa) if (c !== '*' && contas.indexOf(String(c)) < 0) contas.push(String(c))
     }
+    // SPEC-4-001 (23/11): declarada UMA vez, antes do primeiro uso, e com `let`
+    // (antes era `const` declarada 60 linhas abaixo e o vendedor caía com
+    // "Assignment to constant variable"). Regra de quem vê o quê: ver abaixo.
+    let veEmpresaInteira = empresasDoGrant.length > 0
     // ===== CORREÇÃO (19/11) =====
     // VENDEDOR continua vendo SÓ o que é dele. Eu tinha usado "tem empresa
     // no grant" como sinal de "vê a empresa inteira" — mas os vendedores
@@ -136,7 +140,11 @@ routerAdd(
         0,
       )
       ehVendedorDeVerdade = !!(cxV && cxV.length > 0)
-    } catch (eCxV) {}
+    } catch (eCxV) {
+      // SPEC-4-001: falha fechada — erro ao ler as conexões trata como
+      // vendedor (só a própria carteira), nunca libera a empresa inteira
+      ehVendedorDeVerdade = true
+    }
     if (ehVendedorDeVerdade) veEmpresaInteira = false
     if (!temRead) {
       return e.json(403, { ok: false, erro: 'sem permissão para ver leads (read_leads)' })
@@ -164,7 +172,9 @@ routerAdd(
 
     const colL = $app.findCollectionByNameOrId('crm_leads')
     // fixture separado: usuários reais não veem fixture e vice-versa
-    const ehFixture = String(e.auth.email || '').indexOf('.fixture.') >= 0
+    // SPEC-4-001 (23/11): `e.auth.email` no JSVM é o método, não o texto — a
+    // conta fixture nunca era reconhecida. getString lê o e-mail de verdade.
+    const ehFixture = String(e.auth.getString('email') || '').indexOf('.fixture.') >= 0
     // teto alto: a base da agência trouxe 1.518 leads (28/10). O teto antigo
     // de 500 fazia a tela mostrar só um terço da base.
     // sort VAZIO: findRecordsByFilter com sort lança 400 no JSVM (lição 22/10)
@@ -201,7 +211,7 @@ routerAdd(
     //
     // Ver não é poder alterar: `write_leads`/`manage_leads` continuam exigidos
     // para gravar, e a agência não os tem.
-    const veEmpresaInteira = empresasDoGrant.length > 0
+    // (SPEC-4-001: `veEmpresaInteira` agora é declarada antes do bloco de 19/11)
     const itens = []
     for (const l of registros) {
       if (!temTudo && !veEmpresaInteira) {
