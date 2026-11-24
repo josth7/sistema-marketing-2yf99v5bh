@@ -489,6 +489,12 @@ routerAdd(
     } catch (x) {}
     if (!vend || !cx || idT === '' || String(cx.get('empresa') || '') !== idT)
       return e.json(404, { ok: false, erro: 'conexão fixture do vendedor (TESTE) não existe' })
+    // a conexão fixture do elenco nasceu sem sessão da D-API: durante a prova
+    // recebe uma sessão fictícia fx5003 (a limpeza devolve o campo vazio)
+    if (String(cx.get('session_id') || '') === '') {
+      cx.set('session_id', 'fx5003-sessao-vendedor')
+      app.save(cx)
+    }
     const sessao = String(cx.get('session_id') || '')
     const base = 'https://sistema-marketing-1f51e.shrd03.internal.goskip.dev'
     const telFx = ['55', '00', '9', '0000', '5003'].join('')
@@ -893,6 +899,7 @@ routerAdd(
           0,
         )[0]
         cx.set('recusas_token', b.recusas)
+        if (String(cx.get('session_id') || '').indexOf('fx5003-') === 0) cx.set('session_id', '')
         app.save(cx)
         apagados.recusas_restauradas = 1
       } catch (x) {}

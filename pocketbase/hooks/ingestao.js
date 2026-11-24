@@ -201,13 +201,17 @@ routerAdd('POST', '/backend/v1/ingest', (e) => {
         conta = $secrets.get(nomeConta) || ''
       } catch (eC1) {}
     }
-    // 2. segredo fixo antigo (Haisan continua funcionando sem migrar)
-    if (token === '') {
+    // 2. segredo fixo antigo (Haisan continua funcionando sem migrar) — SÓ quando
+    // a empresa não guarda nome. DEFEITO CORRIGIDO (SPEC-5-003, F-01, 24/11): com
+    // um nome guardado que não existe no cofre, a leitura caía no segredo fixo da
+    // Haisan e lia a conta da Haisan em nome de outra empresa. Agora para com
+    // erro legível dizendo qual nome falta.
+    if (token === '' && nomeToken === '') {
       try {
         token = $secrets.get('META_ACCESS_TOKEN') || ''
       } catch (eT2) {}
     }
-    if (conta === '') {
+    if (conta === '' && nomeConta === '') {
       try {
         conta = $secrets.get('META_ACCOUNT_ID') || ''
       } catch (eC2) {}
@@ -218,7 +222,9 @@ routerAdd('POST', '/backend/v1/ingest', (e) => {
         e.app,
         fonte,
         'indisponivel',
-        'segredo META_' + (token ? 'ACCOUNT_ID' : 'ACCESS_TOKEN') + ' não cadastrado',
+        'segredo ' +
+          (token ? nomeConta || 'META_ACCOUNT_ID' : nomeToken || 'META_ACCESS_TOKEN') +
+          ' não cadastrado',
         false,
       )
       return e.json(501, {
