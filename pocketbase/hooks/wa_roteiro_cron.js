@@ -1168,6 +1168,50 @@ routerAdd(
   '/backend/v1/whatsapp/roteiro/diagnostico',
   (e) => {
     if (!e.auth) return e.json(401, { ok: false, erro: 'autenticação obrigatória' })
+    // SPEC-4-003 (RN-4-07, 23/11): conteúdo de conversa exige read_conversas (RN-4-11a)
+    var podeLerS43 = false
+    try {
+      const hojeS43 = new Date().toISOString().slice(0, 10)
+      const lerS43 = (r) => {
+        try {
+          return Array.isArray(r) && r.length > 0 && typeof r[0] === 'number'
+            ? JSON.parse(String.fromCharCode.apply(null, r))
+            : typeof r === 'string'
+              ? JSON.parse(r)
+              : r || []
+        } catch (x) {
+          return []
+        }
+      }
+      for (const gS43 of $app.findRecordsByFilter(
+        'access_grants',
+        "user_id='" + e.auth.id + "' && revoked_at=''",
+        '',
+        60,
+        0,
+      )) {
+        const deS43 = String(gS43.get('valid_from') || ''),
+          ateS43 = String(gS43.get('valid_until') || '')
+        if (
+          (deS43 !== '' && deS43.slice(0, 10) > hojeS43) ||
+          (ateS43 !== '' && ateS43.slice(0, 10) < hojeS43)
+        )
+          continue
+        const aS43 = lerS43(gS43.get('actions')),
+          scS43 = lerS43(gS43.get('scope_accounts')),
+          papelS43 = String(gS43.get('role') || '')
+        if (
+          papelS43 === 'management' ||
+          papelS43 === 'gestao' ||
+          (Array.isArray(scS43) && scS43.indexOf('*') >= 0)
+        )
+          podeLerS43 = true
+        if (Array.isArray(aS43) && ['read_conversas'].some((x) => aS43.indexOf(x) >= 0))
+          podeLerS43 = true
+      }
+    } catch (eS43) {}
+    if (!podeLerS43)
+      return e.json(403, { ok: false, erro: 'sem permissão para ver conversas (read_conversas)' })
 
     const colCx = $app.findCollectionByNameOrId('whatsapp_conexoes')
     var centrais = []
