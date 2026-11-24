@@ -20,7 +20,12 @@
  *
  * Rotas:
  *   GET  /backend/v1/conversoes/google/pendentes  → até 200 pendentes
- *   POST /backend/v1/conversoes/{id}/google       → {estado, erro} (idempotente)
+ *   POST /backend/v1/conversoes/{id}/google       → {estado, erro, resposta} (idempotente)
+ *
+ * SPEC-4-006 (24/11): a confirmação aceita `resposta` (o retorno do conector
+ * do Google Ads). Pela RN-4-16, do Google se grava SÓ o estado e os códigos de
+ * erro (ex.: UNPARSEABLE_GCLID) em `resposta_google`, nunca texto livre; o
+ * `erro_google` também passa a guardar só os códigos.
  */
 routerAdd('GET', '/backend/v1/conversoes/google/pendentes', (e) => {
   // ---------- assinatura ----------
@@ -103,6 +108,71 @@ routerAdd('GET', '/backend/v1/conversoes/google/pendentes', (e) => {
 
 // ==================== CONFIRMAÇÃO DO MAESTRO ====================
 routerAdd('POST', '/backend/v1/conversoes/{id}/google', (e) => {
+  // ===== resposta resumida das plataformas (SPEC-4-006, RN-4-16) — bloco
+  // idêntico em wa_conversao_meta.js, wa_conversoes_google.js e
+  // fixtures_conversoes.js (o JSVM não deixa compartilhar função) =====
+  const RESPCONV = (() => {
+    const filtrar = (t) => {
+      var s = String(t || '')
+      s = s.replace(/\S*@\S*/g, '[removido]')
+      s = s.replace(/\S+\s*["“”'‘’][^"“”'‘’]{1,80}["“”'‘’]/g, '[removido]')
+      s = s.replace(/[+(]?[0-9][0-9\s().+\-]*[0-9]\)?/g, (m) =>
+        m.replace(/[^0-9]/g, '').length >= 8 ? '[removido]' : m,
+      )
+      return s.replace(/\s+/g, ' ').trim().slice(0, 200)
+    }
+    const codigos = (t) => {
+      const out = []
+      const m = String(t || '').match(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g) || []
+      for (const c of m) if (out.indexOf(c) < 0 && out.length < 8) out.push(c.slice(0, 60))
+      return out
+    }
+    const limpaId = (t) =>
+      String(t || '')
+        .replace(/[^A-Za-z0-9_\-]/g, '')
+        .slice(0, 40)
+    const meta = (status, corpo) => {
+      var recebidos = 0
+      var trace = ''
+      var code = ''
+      var msg = ''
+      try {
+        const j = JSON.parse(String(corpo || ''))
+        recebidos = Number(j.events_received || 0) || 0
+        trace = limpaId(j.fbtrace_id || (j.error && j.error.fbtrace_id) || '')
+        if (j.error) {
+          code =
+            String(j.error.code || '') +
+            (j.error.error_subcode ? '/' + String(j.error.error_subcode) : '')
+          msg = filtrar(j.error.error_user_msg || j.error.message || j.error.title || '')
+        }
+      } catch (eJ) {
+        msg = filtrar(corpo)
+      }
+      code = code.replace(/[^0-9\/]/g, '').slice(0, 20)
+      const partes = ['HTTP ' + Number(status || 0), 'events_received=' + recebidos]
+      if (trace !== '') partes.push('fbtrace_id=' + trace)
+      if (code !== '') partes.push('erro=' + code)
+      if (msg !== '') partes.push('msg: ' + msg)
+      return { recebidos: recebidos, resposta: partes.join(' · ').slice(0, 400) }
+    }
+    const google = (estado, resposta, erro) => {
+      const cs = codigos(String(resposta || '') + ' ' + String(erro || ''))
+      const est = String(estado || '')
+        .toLowerCase()
+        .replace(/[^a-z_]/g, '')
+        .slice(0, 20)
+      return {
+        codigos: cs,
+        resposta: ('estado=' + est + (cs.length > 0 ? ' · códigos: ' + cs.join(',') : '')).slice(
+          0,
+          400,
+        ),
+      }
+    }
+    return { filtrar: filtrar, codigos: codigos, meta: meta, google: google }
+  })()
+  // ===== fim do bloco RESPCONV =====
   var seg = ''
   try {
     seg = String($secrets.get('MAESTRO_SHARED_SECRET') || '')
@@ -170,9 +240,23 @@ routerAdd('POST', '/backend/v1/conversoes/{id}/google', (e) => {
     })
   }
 
+  // SPEC-4-006 (RN-4-16): do Google grava só estado e códigos de erro
+  const estadoFinal = estado === 'sent' ? 'enviado' : estado
+  var respG = { codigos: [], resposta: 'estado=' + estadoFinal }
   try {
-    conv.set('estado_google', estado === 'sent' ? 'enviado' : estado)
-    conv.set('erro_google', estado === 'erro' ? erro : '')
+    respG = RESPCONV.google(estadoFinal, body.resposta, erro)
+  } catch (eRG) {}
+  try {
+    conv.set('estado_google', estadoFinal)
+    conv.set(
+      'erro_google',
+      estado === 'erro'
+        ? respG.codigos.length > 0
+          ? respG.codigos.join(',')
+          : 'erro sem código'
+        : '',
+    )
+    conv.set('resposta_google', respG.resposta)
     if (estado === 'enviado' || estado === 'sent') {
       conv.set('enviado_google_em', new Date().toISOString())
     }
@@ -185,5 +269,6 @@ routerAdd('POST', '/backend/v1/conversoes/{id}/google', (e) => {
     ok: true,
     id: id,
     estado_google: String(conv.get('estado_google') || ''),
+    resposta_google: String(conv.get('resposta_google') || ''),
   })
 })
