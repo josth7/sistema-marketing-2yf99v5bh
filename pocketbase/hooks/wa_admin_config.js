@@ -124,7 +124,7 @@ routerAdd(
     })
 
     for (const v of vs) {
-      // SPEC-4-003: os registros do interruptor da agência (versao 0) não são
+      // SPEC-4-003: os registros do interruptor da agência (versao <= 0) não são
       // versões desta tela
       if (
         String(v.get('observacao') || '') === 'agencia_le_conversas' &&
@@ -525,7 +525,8 @@ routerAdd(
 // "Agência pode ler conversas de clientes" — decisão da empresa (CL-040),
 // padrão DESLIGADO. É POR EMPRESA (a empresa ativa de quem mexe): cada mudança
 // grava um registro em admin_config com `empresa`, `observacao='agencia_le_conversas'`
-// e `versao=0` (fora da sequência global de versões desta tela), acrescenta ou
+// e `versao` negativa (-epoch ms; fora da sequência global de versões desta tela;
+// vale a de menor número = a mais recente), acrescenta ou
 // retira `read_conversas` SÓ dos grants ativos `role='agencia'` daquela empresa
 // e registra em access_audit (quem, quando, valor). Tudo numa transação: se
 // algo falha, nada fica salvo pela metade.
@@ -599,7 +600,7 @@ routerAdd(
         500,
         0,
       )) {
-        if (!ult || String(r.get('created')) > String(ult.get('created'))) ult = r
+        if (!ult || Number(r.get('versao') || 0) < Number(ult.get('versao') || 0)) ult = r
       }
     } catch (eR) {}
     const historico = []
@@ -719,7 +720,9 @@ routerAdd(
     try {
       $app.runInTransaction((txApp) => {
         const cfg = new Record(txApp.findCollectionByNameOrId('admin_config'))
-        cfg.set('versao', 0)
+        // versão NEGATIVA (-epoch em ms): fica fora da sequência global (que usa
+        // a maior versão) e a mudança mais recente é a de menor número
+        cfg.set('versao', -Date.now())
         cfg.set('empresa', empresaAtiva)
         cfg.set('observacao', 'agencia_le_conversas')
         cfg.set('agencia_le_conversas', ligar)

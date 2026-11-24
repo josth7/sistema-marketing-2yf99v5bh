@@ -492,7 +492,7 @@ routerAdd(
             500,
             0,
           )) {
-            if (!ultS43 || String(rS43.get('created')) > String(ultS43.get('created')))
+            if (!ultS43 || Number(rS43.get('versao') || 0) < Number(ultS43.get('versao') || 0))
               ultS43 = rS43
           }
           ligS43 = !!ultS43 && ultS43.get('agencia_le_conversas') === true
