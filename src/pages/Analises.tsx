@@ -20,6 +20,9 @@ import { usePode } from '@/lib/marketing/permissoes'
  * Botão "Solicitar análise" (RN-07) e "Registrar decisão" (RN-17): abre
  * /decisoes com source_analysis_id + título + justificativa pré-preenchidos.
  * Sem ação em campanhas; somente leitura.
+ * SPEC-4-008/5-001: bloco "Execuções da rotina quinzenal" (últimas 12), contador de
+ * ciclos seguidos sem intervenção, meta/baseline do LOOP-01 e formulário de veredito
+ * (só para quem revisa o resumo da IA; o servidor recusa os demais com 403).
  */
 
 interface Evidencia {
@@ -125,6 +128,260 @@ function Evidencias({ evs }: { evs: Evidencia[] }) {
         )
       })}
     </div>
+  )
+}
+
+// ---------- SPEC-4-008 / SPEC-5-001: rotina quinzenal (LOOP-01) ----------
+interface ExecucaoRotina {
+  id: string
+  rotina: string
+  periodo_inicio: string
+  periodo_fim: string
+  criado_em: string
+  iniciou_em: string
+  terminou_em: string
+  resultado: string
+  motivo: string
+  analise_id: string
+  manual: boolean
+}
+
+interface RotinaResposta {
+  ok?: boolean
+  erro?: string
+  itens?: ExecucaoRotina[]
+  contador?: {
+    ciclos: number
+    provado: boolean
+    periodos: { inicio: string; fim: string; analise_id: string; relatorio_id: string }[]
+    zerou: { inicio: string; fim: string; motivo: string } | null
+    em_aberto: { inicio: string; fim: string }[]
+  }
+  meta?: { texto: string }
+  baseline?: {
+    quinzenas: number
+    com_analise: number
+    valor_pct: number | null
+    janela: { de: string; ate_antes_de: string }
+  }
+  vereditos?: { id: string; veredito: string; comentario: string; por_nome: string; em: string }[]
+  pode_veredito?: boolean
+}
+
+const ROTULOS_ROTINA: Record<string, string> = {
+  analise_quinzenal: 'Análise da quinzena',
+  relatorio_quinzenal: 'Relatório quinzenal',
+  parecer_concorrentes: 'Parecer de concorrentes',
+}
+
+const ROTULOS_RESULTADO: Record<string, { texto: string; classe: string }> = {
+  pendente: { texto: 'Aguardando', classe: 'bg-gray-100 text-gray-700' },
+  em_andamento: { texto: 'Rodando', classe: 'bg-sky-100 text-sky-800' },
+  ok: { texto: 'Registrada', classe: 'bg-emerald-100 text-emerald-800' },
+  falhou: { texto: 'Falhou', classe: 'bg-red-100 text-red-800' },
+}
+
+function diaMes(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '')
+  return m ? m[3] + '/' + m[2] : '—'
+}
+
+function quinzena(inicio: string, fim: string): string {
+  const a = /^(\d{4})-(\d{2})-(\d{2})/.exec(inicio || '')
+  const b = /^(\d{4})-(\d{2})-(\d{2})/.exec(fim || '')
+  if (!a || !b) return '—'
+  return a[3] + '–' + b[3] + '/' + b[2]
+}
+
+function RotinaQuinzenal() {
+  const [dados, setDados] = useState<RotinaResposta | null>(null)
+  const [erro, setErro] = useState('')
+  const [veredito, setVeredito] = useState('aprovado')
+  const [comentario, setComentario] = useState('')
+  const [gravando, setGravando] = useState(false)
+  const [aviso, setAviso] = useState('')
+
+  const carregar = useCallback(async () => {
+    if (!pb.authStore.isValid) return
+    setErro('')
+    try {
+      const res = await fetch(pb.buildURL('/backend/v1/rotina/execucoes'), {
+        method: 'GET',
+        headers: { Authorization: pb.authStore.token },
+      })
+      const j = (await res.json()) as RotinaResposta
+      if (!res.ok || j.ok === false) throw new Error(j.erro ?? 'não foi possível carregar a rotina')
+      setDados(j)
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'não foi possível carregar a rotina')
+    }
+  }, [])
+
+  useEffect(() => {
+    void carregar()
+  }, [carregar])
+
+  const gravarVeredito = async () => {
+    setGravando(true)
+    setAviso('')
+    try {
+      const res = await fetch(pb.buildURL('/backend/v1/rotina/veredito'), {
+        method: 'POST',
+        headers: { Authorization: pb.authStore.token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ veredito, comentario }),
+      })
+      const j = (await res.json()) as { ok?: boolean; erro?: string }
+      if (!res.ok || j.ok === false) throw new Error(j.erro ?? 'não foi possível gravar')
+      setComentario('')
+      setAviso('Veredito registrado.')
+      await carregar()
+    } catch (e) {
+      setAviso('Erro: ' + (e instanceof Error ? e.message : 'falha ao gravar'))
+    } finally {
+      setGravando(false)
+    }
+  }
+
+  if (erro) {
+    return (
+      <div className="mb-4 rounded-cartao border border-border bg-white p-4 text-sm text-red-700">
+        Rotina quinzenal: {erro}
+      </div>
+    )
+  }
+  if (!dados) return null
+
+  const c = dados.contador
+  const b = dados.baseline
+  const ultimo = (dados.vereditos ?? [])[0]
+  const itens = dados.itens ?? []
+
+  return (
+    <section className="mb-6 space-y-3">
+      <div className="rounded-cartao border border-violet-200 bg-violet-50 p-4 text-sm text-violet-950">
+        <p>
+          <strong>Meta do LOOP-01:</strong> 100% das quinzenas com análise em até 48 h.{' '}
+          <strong>Baseline:</strong>{' '}
+          {b && b.valor_pct !== null
+            ? `${b.valor_pct}% (${b.com_analise} de ${b.quinzenas} quinzenas fechadas de ${diaMes(b.janela.de)} a 15/11 com análise da IA)`
+            : 'pendente'}
+          . <strong>Veredito:</strong>{' '}
+          {ultimo
+            ? `${ultimo.veredito} em ${dataBR(ultimo.em)}${ultimo.por_nome ? ' por ' + ultimo.por_nome : ''}`
+            : 'pendente'}
+          .
+        </p>
+        {c && (
+          <p className="mt-2">
+            <strong>
+              Rotina quinzenal: {c.ciclos} {c.ciclos === 1 ? 'ciclo seguido' : 'ciclos seguidos'}{' '}
+              sem intervenção
+            </strong>
+            {c.periodos.length > 0 &&
+              ' (' + c.periodos.map((p) => quinzena(p.inicio, p.fim)).join(' e ') + ')'}
+            {c.provado ? ' — rotina provada.' : '.'}
+            {c.zerou && (
+              <span className="block text-xs text-violet-800">
+                Zerou na quinzena {quinzena(c.zerou.inicio, c.zerou.fim)}: {c.zerou.motivo}
+              </span>
+            )}
+            {c.em_aberto.length > 0 && (
+              <span className="block text-xs text-violet-800">
+                Em aberto (dentro das 48 h):{' '}
+                {c.em_aberto.map((p) => quinzena(p.inicio, p.fim)).join(', ')}
+              </span>
+            )}
+          </p>
+        )}
+        {dados.pode_veredito && (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <select
+              value={veredito}
+              onChange={(ev) => setVeredito(ev.target.value)}
+              className="rounded-md border border-border bg-white px-2 py-1.5 text-sm"
+              aria-label="Veredito do LOOP-01"
+            >
+              <option value="aprovado">Aprovado</option>
+              <option value="ajustar">Ajustar</option>
+              <option value="reprovado">Reprovado</option>
+            </select>
+            <input
+              value={comentario}
+              onChange={(ev) => setComentario(ev.target.value)}
+              placeholder="comentário (opcional)"
+              maxLength={2000}
+              className="min-w-[200px] flex-1 rounded-md border border-border bg-white px-2 py-1.5 text-sm"
+              aria-label="Comentário do veredito"
+            />
+            <button
+              onClick={() => void gravarVeredito()}
+              disabled={gravando}
+              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white hover:bg-primary disabled:opacity-60"
+            >
+              {gravando ? 'Gravando…' : 'Registrar veredito'}
+            </button>
+            {aviso && <span className="text-xs">{aviso}</span>}
+          </div>
+        )}
+      </div>
+
+      <div className="rounded-cartao border border-border bg-white p-4">
+        <p className="mb-2 text-sm font-semibold text-foreground">Execuções da rotina quinzenal</p>
+        {itens.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            Nenhuma execução registrada ainda. A primeira aparece quando a próxima quinzena fechar.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="text-xs text-muted-foreground">
+                <tr>
+                  <th className="py-1 pr-3 font-medium">Quinzena</th>
+                  <th className="py-1 pr-3 font-medium">Rotina</th>
+                  <th className="py-1 pr-3 font-medium">Quando rodou</th>
+                  <th className="py-1 pr-3 font-medium">Resultado</th>
+                  <th className="py-1 font-medium">Por quê</th>
+                </tr>
+              </thead>
+              <tbody>
+                {itens.map((it) => {
+                  const r = ROTULOS_RESULTADO[it.resultado] ?? {
+                    texto: it.resultado,
+                    classe: 'bg-gray-100 text-gray-700',
+                  }
+                  return (
+                    <tr key={it.id} className="border-t border-border align-top">
+                      <td className="py-1.5 pr-3 whitespace-nowrap">
+                        {quinzena(it.periodo_inicio, it.periodo_fim)}
+                      </td>
+                      <td className="py-1.5 pr-3">
+                        {ROTULOS_ROTINA[it.rotina] ?? it.rotina}
+                        {it.manual && (
+                          <span className="ml-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800">
+                            manual
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-1.5 pr-3 whitespace-nowrap">
+                        {dataBR(it.terminou_em || it.iniciou_em || it.criado_em || null)}
+                      </td>
+                      <td className="py-1.5 pr-3">
+                        <span
+                          className={'rounded-full px-2 py-0.5 text-xs font-medium ' + r.classe}
+                        >
+                          {r.texto}
+                        </span>
+                      </td>
+                      <td className="py-1.5 text-xs text-gray-700">{it.motivo || '—'}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </section>
   )
 }
 
@@ -334,6 +591,9 @@ export default function Analises() {
           {avisoPedido}
         </div>
       )}
+
+      {/* SPEC-4-008 / SPEC-5-001: execuções da rotina quinzenal, contador, meta e veredito */}
+      <RotinaQuinzenal />
 
       <div className="mb-4 flex flex-wrap gap-2">
         <select
