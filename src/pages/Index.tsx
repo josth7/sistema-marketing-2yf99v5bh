@@ -179,8 +179,7 @@ function BlocoExecutivo() {
           variacao={
             (dq > 0 ? '+' + dq : dq < 0 ? '−' + Math.abs(dq) : 'mesma quantidade') +
             (dq !== 0 ? (Math.abs(dq) === 1 ? ' venda' : ' vendas') : '') +
-            ' em relação a ' +
-            nomeAnterior
+            (periodo === 'mes' ? ' em relação ao mês anterior' : ' em relação à quinzena anterior')
           }
         />
         <CartaoIndicador
