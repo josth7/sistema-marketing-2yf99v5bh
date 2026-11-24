@@ -89,9 +89,14 @@ routerAdd('GET', '/backend/v1/analises/eventos', (e) => {
   const pendentes = app.findRecordsByFilter(colE, "estado='pendente'", '-created', 20, 0)
   const itens = []
   for (const ev of pendentes) {
+    // SPEC-4-004: evento `concorrentes` de prova (fixture da TESTE) não vai ao Maestro real
+    if (String(ev.get('tipo') || '') === 'concorrentes' && ev.get('fixture') === true) continue
     itens.push({
       id: ev.id,
       uuid: ev.get('uuid'),
+      // SPEC-4-004: o Maestro distingue o evento `concorrentes` (contrato concorrentes/v1)
+      tipo: ev.get('tipo'),
+      empresa: ev.get('empresa') || '',
       origem: ev.get('origem'),
       period_start: ev.get('period_start'),
       period_end: ev.get('period_end'),
