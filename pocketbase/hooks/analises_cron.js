@@ -88,6 +88,33 @@ cronAdd('analise_periodo_fechado', '30 10 * * *', () => {
         av3.set('motivo', motivo3)
         app.save(av3)
         resumo.avisos.push('RN-03: sem evento — ' + motivo3)
+        // SPEC-4-008: a quinzena sem evento também aparece nas execuções (pendente com o
+        // motivo; o bloco das 48 h marca falhou se o evento não nascer a tempo)
+        try {
+          var empS3 = ''
+          const hsS3 = app.findRecordsByFilter('empresas', "apelido='Haisan'", '', 1, 0)
+          if (hsS3.length > 0) empS3 = hsS3[0].id
+          const chS3 = 'semevt:' + inicio3 + ':' + fim3
+          const exS3 = app.findRecordsByFilter('rotina_execucoes', "chave='" + chS3 + "'", '', 1, 0)
+          const rS3 =
+            exS3.length > 0 ? exS3[0] : new Record(app.findCollectionByNameOrId('rotina_execucoes'))
+          if (exS3.length === 0) {
+            rS3.set('chave', chS3)
+            rS3.set('rotina', 'analise_quinzenal')
+            rS3.set('empresa', empS3)
+            rS3.set('periodo_inicio', inicio3)
+            rS3.set('periodo_fim', fim3)
+            rS3.set('criado_em', new Date().toISOString())
+            rS3.set('resultado', 'pendente')
+            rS3.set('manual', false)
+            rS3.set('fixture', false)
+            rS3.set('tentativas', 0)
+          }
+          if (String(rS3.get('resultado') || '') === 'pendente') {
+            rS3.set('motivo', ('aguardando evento: ' + motivo3).slice(0, 500))
+            app.save(rS3)
+          }
+        } catch (eS3) {}
         return
       }
       const colEv3 = app.findCollectionByNameOrId('analysis_events')
@@ -255,6 +282,35 @@ cronAdd('analise_periodo_fechado', '30 10 * * *', () => {
       ev3.set('created_by', 'system')
       ev3.set('fixture', false)
       app.save(ev3)
+      // SPEC-4-008: execução `pendente` da quinzena (reaproveita a linha "sem evento")
+      try {
+        var empE3 = ''
+        const hsE3 = app.findRecordsByFilter('empresas', "apelido='Haisan'", '', 1, 0)
+        if (hsE3.length > 0) empE3 = hsE3[0].id
+        const exE3 = app.findRecordsByFilter(
+          'rotina_execucoes',
+          "chave='semevt:" + inicio3 + ':' + fim3 + "' || chave='evt:" + ev3.id + "'",
+          '',
+          1,
+          0,
+        )
+        const rE3 =
+          exE3.length > 0 ? exE3[0] : new Record(app.findCollectionByNameOrId('rotina_execucoes'))
+        rE3.set('chave', 'evt:' + ev3.id)
+        rE3.set('rotina', 'analise_quinzenal')
+        rE3.set('empresa', empE3)
+        rE3.set('periodo_inicio', inicio3)
+        rE3.set('periodo_fim', fim3)
+        rE3.set('evento_id', ev3.id)
+        if (String(rE3.get('criado_em') || '') === '')
+          rE3.set('criado_em', new Date().toISOString())
+        rE3.set('resultado', 'pendente')
+        rE3.set('motivo', '')
+        rE3.set('manual', false)
+        rE3.set('fixture', false)
+        rE3.set('tentativas', 0)
+        app.save(rE3)
+      } catch (eE3) {}
       resumo.eventos_criados = (Number(resumo.eventos_criados) || 0) + 1
       resumo.avisos.push(
         'RN-03: evento criado ' + inicio3 + '..' + fim3 + (gatilho3 ? ' (gatilho_ref ok)' : ''),
@@ -394,6 +450,22 @@ cronAdd('analise_periodo_fechado', '30 10 * * *', () => {
         evC.set('created_by', 'system')
         evC.set('fixture', false)
         app.save(evC)
+        // SPEC-4-008: execução `pendente` do parecer de concorrentes da quinzena
+        try {
+          const rC = new Record(app.findCollectionByNameOrId('rotina_execucoes'))
+          rC.set('chave', 'evt:' + evC.id)
+          rC.set('rotina', 'parecer_concorrentes')
+          rC.set('empresa', empC.id)
+          rC.set('periodo_inicio', iniC)
+          rC.set('periodo_fim', fimC)
+          rC.set('evento_id', evC.id)
+          rC.set('criado_em', new Date().toISOString())
+          rC.set('resultado', 'pendente')
+          rC.set('manual', false)
+          rC.set('fixture', false)
+          rC.set('tentativas', 0)
+          app.save(rC)
+        } catch (eRC) {}
         resumo.avisos.push(
           'RN-4-11: evento concorrentes criado ' +
             iniC +
@@ -406,6 +478,42 @@ cronAdd('analise_periodo_fechado', '30 10 * * *', () => {
       }
     } catch (eRn411) {
       resumo.avisos.push('RN-4-11 erro: ' + String(eRn411).slice(0, 120))
+    }
+  })()
+
+  // ---- SPEC-4-008: execução sem resposta em 48 h → falhou ----
+  // `pendente` ou `em_andamento` com início (ou criação) há mais de 48 h. Só registros
+  // reais (fixture=false); a prova usa a rota fixture /fixtures/elenco/rotina/cron.
+  ;(function rn408() {
+    try {
+      const limite408 = Date.now() - 48 * 3600 * 1000
+      const agora408 = new Date().toISOString()
+      let marcadas408 = 0
+      for (const r of app.findRecordsByFilter(
+        'rotina_execucoes',
+        "(resultado='pendente' || resultado='em_andamento') && fixture=false",
+        '',
+        500,
+        0,
+      )) {
+        const ref = String(r.get('iniciou_em') || '') || String(r.get('criado_em') || '')
+        const t = ref === '' ? NaN : new Date(ref.replace(' ', 'T')).getTime()
+        if (!Number.isFinite(t) || t > limite408) continue
+        r.set('resultado', 'falhou')
+        r.set(
+          'motivo',
+          String(r.get('evento_id') || '') === ''
+            ? ('sem evento da quinzena em 48 h — ' + String(r.get('motivo') || '')).slice(0, 500)
+            : 'sem resposta do Maestro',
+        )
+        r.set('terminou_em', agora408)
+        app.save(r)
+        marcadas408++
+      }
+      if (marcadas408 > 0)
+        resumo.avisos.push('SPEC-4-008: ' + marcadas408 + ' execução(ões) falhou por 48 h')
+    } catch (e408) {
+      resumo.avisos.push('SPEC-4-008 erro: ' + String(e408).slice(0, 120))
     }
   })()
 

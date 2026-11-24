@@ -6,7 +6,7 @@
  * empresa TESTE e em registros `fixture=true`. Nenhuma envia nada para fora
  * (a única chamada HTTP é para as rotas assinadas do próprio sistema).
  *
- * POST /backend/v1/fixtures/elenco/rotina/evento { inicio, fim }
+ * POST /backend/v1/fixtures/elenco/rotina/evento { inicio, fim, manual?, sem_linha? }
  *   Cria o evento fixture de quinzena fechada da TESTE e a execução `pendente`,
  *   como o cron RN-03 faz. Mesmo período de novo → devolve o mesmo evento.
  *   Evento `loop01fx:` não vai ao pull do Maestro real (analises.js).
@@ -62,7 +62,7 @@ routerAdd(
       'evt-loop01fx-' + agora.replace(/[-:TZ.]/g, '') + '-' + Math.floor(Math.random() * 900 + 100),
     )
     ev.set('tipo', 'periodo_fechado')
-    ev.set('origem', 'automatico')
+    ev.set('origem', b.manual === true ? 'solicitacao_manual' : 'automatico')
     ev.set('empresa', idTeste)
     ev.set('period_start', ini)
     ev.set('period_end', fim)
@@ -76,6 +76,8 @@ routerAdd(
     ev.set('created_by', 'fixture-loop01')
     ev.set('fixture', true)
     app.save(ev)
+    // sem_linha: a linha nasce na rota real (consumir), que lê a origem do evento
+    if (b.sem_linha === true) return e.json(201, { ok: true, replay: false, evento_id: ev.id })
     // execução `pendente` — mesmo registro que o cron RN-03 faz
     const r = new Record(app.findCollectionByNameOrId('rotina_execucoes'))
     r.set('chave', 'evt:' + ev.id)
@@ -86,7 +88,7 @@ routerAdd(
     r.set('evento_id', ev.id)
     r.set('criado_em', agora)
     r.set('resultado', 'pendente')
-    r.set('manual', false)
+    r.set('manual', b.manual === true)
     r.set('fixture', true)
     r.set('tentativas', 0)
     app.save(r)
