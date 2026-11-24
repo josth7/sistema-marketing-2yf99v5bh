@@ -217,6 +217,13 @@ routerAdd(
         rotulo: 'Saúde do canal',
         aceita: ['read_metrics'],
       },
+      // SPEC-4-005 (23/11): checklist de UTM e pixel por rota de captura (agência só vê)
+      {
+        para: '/rotas-captura',
+        categoria: 'Marketing',
+        rotulo: 'Rotas de captura',
+        aceita: ['read_metrics', 'manage_criteria'],
+      },
       {
         para: '/acessos',
         categoria: 'Administração',

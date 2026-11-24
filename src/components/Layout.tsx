@@ -33,6 +33,7 @@ import {
   ShieldCheck,
   Target,
   Circle,
+  Route,
 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { VERSAO_SISTEMA } from '@/lib/versao'
@@ -90,6 +91,7 @@ const ICONES: Record<string, typeof BarChart3> = {
   '/admin': SlidersHorizontal,
   '/acessos': ShieldCheck,
   '/conversoes': Target,
+  '/rotas-captura': Route,
   '/minha-senha': KeyRound,
 }
 
@@ -111,6 +113,7 @@ const DESCRICOES: Record<string, string> = {
   '/precisa-acao': 'Leads parados que pedem ação',
   '/conversoes': 'Vendas enviadas ao Meta e Google',
   '/concorrentes': 'O que os concorrentes estão fazendo',
+  '/rotas-captura': 'UTM, pixel e origem de cada rota',
   '/analises': 'Análises feitas pela IA',
   '/saude-canal': 'Se as integrações estão funcionando',
   '/numeros': 'Números de WhatsApp conectados',

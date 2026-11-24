@@ -20,6 +20,7 @@ import GestaoLeads from './pages/GestaoLeads'
 import Conversoes from './pages/Conversoes'
 import Esperando from './pages/Esperando'
 import Concorrentes from './pages/Concorrentes'
+import RotasCaptura from './pages/RotasCaptura'
 import Numeros from './pages/Numeros'
 import Conversas from './pages/Conversas'
 // Atendimento (painel do robô) e Acessos: as rotas TÊM de existir aqui. O menu
@@ -126,6 +127,7 @@ const App = () => {
             <Route path="/conversoes" element={<Conversoes />} />
             <Route path="/esperando" element={<Esperando />} />
             <Route path="/concorrentes" element={<Concorrentes />} />
+            <Route path="/rotas-captura" element={<RotasCaptura />} />
             <Route path="/conversas" element={<Conversas />} />
             <Route path="/numeros" element={<Numeros />} />
             <Route path="/atendimento" element={<Atendimento />} />

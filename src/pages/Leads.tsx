@@ -132,6 +132,15 @@ const ROTULO_ORIGEM: Record<string, string> = {
   whatsapp: 'WhatsApp',
   manual: 'Manual',
   importacao: 'Importado',
+  organico: 'Orgânico',
+  carteira: 'Carteira',
+}
+
+/** SPEC-4-005 (REGRA 10): lead sem origem aparece como "origem não registrada", nunca presumida. */
+const SEM_ORIGEM = '__sem_origem__'
+function rotuloOrigem(o: string | undefined | null): string {
+  if (!o) return 'origem não registrada'
+  return ROTULO_ORIGEM[o] || o
 }
 
 /** 19/11: período da Receita ganha. Datas locais no formato AAAA-MM-DD. */
@@ -388,7 +397,8 @@ export default function Leads() {
     // 17/11: por vendedor (dono do lead) — "Sem dono" mostra quem ninguém pegou
     if (filtroVendedor === '__sem_dono__') out = out.filter((l) => !l.owner_id)
     else if (filtroVendedor !== 'todos') out = out.filter((l) => l.owner_id === filtroVendedor)
-    if (filtroOrigem !== 'todos') out = out.filter((l) => l.origem === filtroOrigem)
+    if (filtroOrigem === SEM_ORIGEM) out = out.filter((l) => !l.origem)
+    else if (filtroOrigem !== 'todos') out = out.filter((l) => l.origem === filtroOrigem)
     // "só os quentes": nota 60+ da IA. É o filtro que o vendedor usa para
     // decidir a ordem do dia — sem ele, 40 conversas parecem todas iguais.
     if (soQuentes) out = out.filter((l) => (l.ia_nota ?? -1) >= 60)
@@ -452,7 +462,9 @@ export default function Leads() {
   const origensFiltro = useMemo(() => {
     const s = new Set<string>()
     for (const l of itens) if (l.origem) s.add(l.origem)
-    return Array.from(s).sort()
+    const lista = Array.from(s).sort()
+    if (itens.some((l) => !l.origem)) lista.push(SEM_ORIGEM)
+    return lista
   }, [itens])
   const temFiltro =
     busca !== '' ||
@@ -494,7 +506,7 @@ export default function Leads() {
     const taxa = decididos > 0 ? Math.round((fechados / decididos) * 100) : null
     const porOrigem: Record<string, number> = {}
     for (const l of itens) {
-      const o = l.origem || 'manual'
+      const o = l.origem || SEM_ORIGEM
       porOrigem[o] = (porOrigem[o] || 0) + 1
     }
     return { total, fechados, perdidos, taxa, porOrigem }
@@ -931,7 +943,7 @@ export default function Leads() {
                 <SelectItem value="todos">Todas as origens</SelectItem>
                 {origensFiltro.map((o) => (
                   <SelectItem key={o} value={o}>
-                    {ROTULO_ORIGEM[o] || o}
+                    {o === SEM_ORIGEM ? 'Origem não registrada' : ROTULO_ORIGEM[o] || o}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -1240,7 +1252,7 @@ export default function Leads() {
                       {l.telefone || l.email || '—'}
                     </p>
                     <p className="truncate text-xs text-muted-foreground">
-                      {ROTULO_ORIGEM[l.origem] || l.origem}
+                      {rotuloOrigem(l.origem)}
                       {l.campanha ? ' · ' + l.campanha : ''}
                     </p>
                     <p className="truncate text-xs text-foreground">{l.owner_nome || '—'}</p>
@@ -1338,7 +1350,7 @@ export default function Leads() {
                         <span className="truncate">{l.telefone || l.email || '—'}</span>
                       </p>
                       <p className="truncate">
-                        {ROTULO_ORIGEM[l.origem] || l.origem}
+                        {rotuloOrigem(l.origem)}
                         {l.campanha ? ' · ' + l.campanha : ''}
                       </p>
                       <p className="flex items-center gap-1.5 truncate">
@@ -1482,7 +1494,7 @@ export default function Leads() {
                 </p>
                 <p>
                   <span className="text-muted-foreground">Origem:</span>{' '}
-                  {ROTULO_ORIGEM[detalhe.origem] || detalhe.origem}
+                  {rotuloOrigem(detalhe.origem)}
                 </p>
                 <p>
                   <span className="text-muted-foreground">Campanha:</span> {detalhe.campanha || '—'}
