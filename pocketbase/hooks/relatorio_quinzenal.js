@@ -555,43 +555,91 @@ cronAdd('relatorio_quinzenal', '0 10 * * *', () => {
       const avisoAlertas = 'nenhuma regra de alerta aprovada ainda — workshop de limiares (22/10)'
 
       let reportId = null
-      app.runInTransaction(function (txApp) {
-        const rec = new Record(colR)
-        rec.set('uuid', uuidV4())
-        rec.set('period_start', f.inicio)
-        rec.set('period_end', f.fim)
-        rec.set('quinzena', f.quinzena)
-        rec.set('scope', scope)
-        rec.set('template_version', '1.0.0')
-        rec.set('policy_version', policyVersion)
-        rec.set('report_revision', 1)
-        rec.set('generated_at', new Date().toISOString())
-        rec.set('state', 'delivered')
-        rec.set('origem', 'api')
-        rec.set('data_snapshot_json', JSON.stringify({ pago: pago, organico: organico }))
-        rec.set(
-          'coverage_by_source',
-          JSON.stringify({ janela_dias: diasJanela, canais: cobertura }),
-        )
-        rec.set('comparison_eligibility', JSON.stringify(eligibility))
-        rec.set('warnings', JSON.stringify(warnings))
-        rec.set('alert_refs', JSON.stringify({ aviso: avisoAlertas, itens: alertaRefs }))
-        rec.set('decision_refs', JSON.stringify(decisaoRefs))
-        if (empPol !== '') rec.set('empresa', empPol)
-        txApp.save(rec)
-        reportId = rec.id
-        for (const uid of destOk) {
-          const item = new Record(colI)
-          item.set('report_id', reportId)
-          item.set('user_id', uid)
-          item.set('scope', scope)
-          item.set('status', 'delivered')
-          item.set('attempts', 1)
-          item.set('delivered_at', new Date().toISOString())
-          txApp.save(item)
-          itensCriados++
-        }
-      })
+      // SPEC-5-001: execução do relatório da quinzena em rotina_execucoes (uma por empresa
+      // e período); política sem empresa = Haisan. Falha no registro não muda o relatório.
+      var empRX = empPol
+      if (empRX === '' && !fixture) {
+        try {
+          const hsRX = app.findRecordsByFilter('empresas', "apelido='Haisan'", '', 1, 0)
+          if (hsRX.length > 0) empRX = hsRX[0].id
+        } catch (eHRX) {}
+      }
+      const chaveRX = 'rel:' + empRX + ':' + f.inicio + ':' + f.fim + (fixture ? ':fx' : '')
+      const gravarRX = function (resultadoRX, motivoRX, idRX) {
+        try {
+          const exRX = app.findRecordsByFilter(
+            'rotina_execucoes',
+            "chave='" + chaveRX + "'",
+            '',
+            1,
+            0,
+          )
+          const rRX =
+            exRX.length > 0 ? exRX[0] : new Record(app.findCollectionByNameOrId('rotina_execucoes'))
+          const agRX = new Date().toISOString()
+          if (exRX.length === 0) {
+            rRX.set('chave', chaveRX)
+            rRX.set('rotina', 'relatorio_quinzenal')
+            rRX.set('empresa', empRX)
+            rRX.set('periodo_inicio', f.inicio)
+            rRX.set('periodo_fim', f.fim)
+            rRX.set('criado_em', agRX)
+            rRX.set('manual', false)
+            rRX.set('fixture', fixture)
+            rRX.set('tentativas', 0)
+          }
+          rRX.set('iniciou_em', agRX)
+          rRX.set('terminou_em', agRX)
+          rRX.set('resultado', resultadoRX)
+          rRX.set('motivo', String(motivoRX || '').slice(0, 500))
+          rRX.set('analise_id', String(idRX || ''))
+          rRX.set('tentativas', Number(rRX.get('tentativas') || 0) + 1)
+          app.save(rRX)
+        } catch (eRX) {}
+      }
+      try {
+        app.runInTransaction(function (txApp) {
+          const rec = new Record(colR)
+          rec.set('uuid', uuidV4())
+          rec.set('period_start', f.inicio)
+          rec.set('period_end', f.fim)
+          rec.set('quinzena', f.quinzena)
+          rec.set('scope', scope)
+          rec.set('template_version', '1.0.0')
+          rec.set('policy_version', policyVersion)
+          rec.set('report_revision', 1)
+          rec.set('generated_at', new Date().toISOString())
+          rec.set('state', 'delivered')
+          rec.set('origem', 'api')
+          rec.set('data_snapshot_json', JSON.stringify({ pago: pago, organico: organico }))
+          rec.set(
+            'coverage_by_source',
+            JSON.stringify({ janela_dias: diasJanela, canais: cobertura }),
+          )
+          rec.set('comparison_eligibility', JSON.stringify(eligibility))
+          rec.set('warnings', JSON.stringify(warnings))
+          rec.set('alert_refs', JSON.stringify({ aviso: avisoAlertas, itens: alertaRefs }))
+          rec.set('decision_refs', JSON.stringify(decisaoRefs))
+          if (empPol !== '') rec.set('empresa', empPol)
+          txApp.save(rec)
+          reportId = rec.id
+          for (const uid of destOk) {
+            const item = new Record(colI)
+            item.set('report_id', reportId)
+            item.set('user_id', uid)
+            item.set('scope', scope)
+            item.set('status', 'delivered')
+            item.set('attempts', 1)
+            item.set('delivered_at', new Date().toISOString())
+            txApp.save(item)
+            itensCriados++
+          }
+        })
+      } catch (eTxRX) {
+        gravarRX('falhou', 'falha ao gerar o relatório: ' + String(eTxRX).slice(0, 300), '')
+        throw eTxRX
+      }
+      gravarRX('ok', '', reportId)
       snapshotsCriados++
     }
   }
@@ -1330,6 +1378,31 @@ routerAdd(
             resumo.itens_criados++
           }
         })
+        // SPEC-5-001: relatório gerado à mão pelo relógio de teste = execução manual
+        try {
+          var empTX = ''
+          if (!fixture) {
+            const hsTX = app.findRecordsByFilter('empresas', "apelido='Haisan'", '', 1, 0)
+            if (hsTX.length > 0) empTX = hsTX[0].id
+          }
+          const agTX = new Date().toISOString()
+          const rTX = new Record(app.findCollectionByNameOrId('rotina_execucoes'))
+          rTX.set('chave', 'relman:' + reportId)
+          rTX.set('rotina', 'relatorio_quinzenal')
+          rTX.set('empresa', empTX)
+          rTX.set('periodo_inicio', f.inicio)
+          rTX.set('periodo_fim', f.fim)
+          rTX.set('criado_em', agTX)
+          rTX.set('iniciou_em', agTX)
+          rTX.set('terminou_em', agTX)
+          rTX.set('resultado', 'ok')
+          rTX.set('motivo', 'gerado à mão (relógio de teste)')
+          rTX.set('analise_id', String(reportId || ''))
+          rTX.set('manual', true)
+          rTX.set('fixture', fixture)
+          rTX.set('tentativas', 1)
+          app.save(rTX)
+        } catch (eTX) {}
         resumo.snapshots_criados++
       }
     }
@@ -2025,6 +2098,32 @@ routerAdd(
         txApp.save(item)
       }
     })
+    // SPEC-5-001: relatório regerado à mão (republicação) = execução manual da quinzena
+    try {
+      const fixRP = scopeFonte === 'fixture'
+      var empRP = String(fonte.get('empresa') || '')
+      if (empRP === '' && !fixRP) {
+        const hsRP = $app.findRecordsByFilter('empresas', "apelido='Haisan'", '', 1, 0)
+        if (hsRP.length > 0) empRP = hsRP[0].id
+      }
+      const agRP = new Date().toISOString()
+      const rRP = new Record($app.findCollectionByNameOrId('rotina_execucoes'))
+      rRP.set('chave', 'relman:' + reportId)
+      rRP.set('rotina', 'relatorio_quinzenal')
+      rRP.set('empresa', empRP)
+      rRP.set('periodo_inicio', String(inicio || ''))
+      rRP.set('periodo_fim', String(fim || ''))
+      rRP.set('criado_em', agRP)
+      rRP.set('iniciou_em', agRP)
+      rRP.set('terminou_em', agRP)
+      rRP.set('resultado', 'ok')
+      rRP.set('motivo', ('republicação: ' + motivo).slice(0, 500))
+      rRP.set('analise_id', String(reportId || ''))
+      rRP.set('manual', true)
+      rRP.set('fixture', fixRP)
+      rRP.set('tentativas', 1)
+      $app.save(rRP)
+    } catch (eRP) {}
     return e.json(200, {
       ok: true,
       id: reportId,

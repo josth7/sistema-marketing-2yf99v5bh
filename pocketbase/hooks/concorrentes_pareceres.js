@@ -247,5 +247,17 @@ routerAdd('POST', '/backend/v1/concorrentes/pareceres', (e) => {
     ev.set('concluded_at', agoraISO)
     app.save(ev)
   } catch (eEv) {}
+  // SPEC-4-008: execução do parecer (só se a quinzena tem linha — o "gerar agora" não tem)
+  try {
+    const exP = app.findRecordsByFilter('rotina_execucoes', "chave='evt:" + ev.id + "'", '', 1, 0)
+    if (exP.length > 0) {
+      if (String(exP[0].get('iniciou_em') || '') === '') exP[0].set('iniciou_em', agoraISO)
+      exP[0].set('terminou_em', agoraISO)
+      exP[0].set('resultado', 'ok')
+      exP[0].set('motivo', '')
+      exP[0].set('analise_id', rec.id)
+      app.save(exP[0])
+    }
+  } catch (eP) {}
   return e.json(201, { ok: true, replay: false, id: rec.id, status: 'rascunho' })
 })
