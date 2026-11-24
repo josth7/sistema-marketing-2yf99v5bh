@@ -2083,7 +2083,9 @@ routerAdd(
       }
     } catch (eEmpX) {}
 
-    const ehFixture = String(e.auth.email || '').indexOf('.fixture.') >= 0
+    // SPEC-4-006: `e.auth.email` é o método do registro (nunca tinha
+    // '.fixture.'); o e-mail em texto vem de getString.
+    const ehFixture = String(e.auth.getString('email') || '').indexOf('.fixture.') >= 0
 
     // ESCOPO (30/10): este resumo é o "Na fila · R$ X" da tela do CRM e
     // somava as conversões de TODO MUNDO — o vendedor via a venda da
@@ -2118,6 +2120,10 @@ routerAdd(
         } catch (e3r) {}
         if (!Array.isArray(sa)) sa = []
         if (sa.indexOf('*') >= 0) temTudoRes = true
+        // SPEC-4-006: a gestão do elenco de teste (empresa TESTE, só
+        // fixture=true) vê o painel inteiro das conversões de teste
+        const papelRes = String(g.get('role') || '')
+        if (ehFixture && (papelRes === 'management' || papelRes === 'gestao')) temTudoRes = true
         for (const c of sa)
           if (c !== '*' && contasRes.indexOf(String(c)) < 0) contasRes.push(String(c))
       }
@@ -2128,9 +2134,10 @@ routerAdd(
       colConv,
       'fixture=' + (ehFixture ? 'true' : 'false'),
       '',
-      500,
+      5000,
       0,
     )
+    const visiveis = []
     var pendentes = 0
     var enviadas = 0
     var erros = 0
@@ -2157,6 +2164,7 @@ routerAdd(
         }
         if (!ehMinha) continue
       }
+      visiveis.push(c)
       const est = String(c.get('estado') || 'pending')
       const v = Number(c.get('valor') || 0)
       if (est === 'pending') {
@@ -2169,6 +2177,80 @@ routerAdd(
         erros++
       }
     }
+    // ---------- SPEC-4-006: painel por plataforma (CA-4-24, CA-4-33) ----------
+    // Meta (estado): aceita = sent (200 com events_received>=1); com erro =
+    // erro tentado; não enviável = erro sem envio (mais de 7 dias, lead
+    // apagado); pendente = o resto. Google (estado_google, confirmado pelo
+    // Maestro): aceita = enviado; com erro = erro; cancelada; pendente = o
+    // resto (sem_identificador = pendente sem gclid e sem hash do telefone).
+    // enviadas = aceitas + com erro. Nos últimos 30 dias e no total.
+    const limite30 = new Date(new Date().getTime() - 30 * 86400000).toISOString().replace('T', ' ')
+    const zerado = () => ({
+      enviadas: 0,
+      aceitas: 0,
+      com_erro: 0,
+      pendentes: 0,
+      nao_enviaveis: 0,
+      canceladas: 0,
+      sem_identificador: 0,
+      events_received: 0,
+    })
+    const painel = {
+      meta: { total: zerado(), d30: zerado() },
+      google: { total: zerado(), d30: zerado() },
+    }
+    var tokenMetaRecusado = false
+    for (const c of visiveis) {
+      const no30 = String(c.get('created') || '') >= limite30
+      const estM = String(c.get('estado') || '').toLowerCase()
+      const errM = String(c.get('ultimo_erro') || '')
+      var kM = 'pendentes'
+      if (estM === 'sent' || estM === 'enviado') kM = 'aceitas'
+      else if (estM === 'erro' || estM === 'error') {
+        kM = /mais de 7 dias|lead não existe/.test(errM) ? 'nao_enviaveis' : 'com_erro'
+        if (kM === 'com_erro' && /^(401|403)\b|token|\[code 190/.test(errM) && no30)
+          tokenMetaRecusado = true
+      }
+      const estG = String(c.get('estado_google') || '').toLowerCase()
+      var kG = 'pendentes'
+      if (estG === 'enviado' || estG === 'sent') kG = 'aceitas'
+      else if (estG === 'erro') kG = 'com_erro'
+      else if (estG === 'cancelado') kG = 'canceladas'
+      const semId =
+        kG === 'pendentes' &&
+        String(c.get('gclid') || '') === '' &&
+        String(c.get('ph_google_sha256') || '') === ''
+      const recebidos = Number(c.get('meta_events_received') || 0) || 0
+      for (const faixa of no30 ? ['total', 'd30'] : ['total']) {
+        painel.meta[faixa][kM]++
+        if (kM === 'aceitas' || kM === 'com_erro') painel.meta[faixa].enviadas++
+        painel.meta[faixa].events_received += recebidos
+        painel.google[faixa][kG]++
+        if (kG === 'aceitas' || kG === 'com_erro') painel.google[faixa].enviadas++
+        if (semId) painel.google[faixa].sem_identificador++
+      }
+    }
+    const pendenciasHaisan = []
+    if (tokenMetaRecusado)
+      pendenciasHaisan.push({
+        codigo: 'META_TOKEN',
+        plataforma: 'meta',
+        texto:
+          'Meta recusou o token nos últimos 30 dias — a Haisan troca o token e reenvia as vendas com erro',
+      })
+    if (painel.meta.total.aceitas === 0)
+      pendenciasHaisan.push({
+        codigo: 'CL-028',
+        plataforma: 'meta',
+        texto:
+          'Meta: nenhuma venda aceita ainda — conferir o pixel ligado à conta do WhatsApp Business (CL-028)',
+      })
+    if (painel.google.total.aceitas === 0)
+      pendenciasHaisan.push({
+        codigo: 'CL-027',
+        plataforma: 'google',
+        texto: 'Google: falta a ação de conversão (CL-027)',
+      })
     return e.json(200, {
       ok: true,
       pendentes: pendentes,
@@ -2176,6 +2258,16 @@ routerAdd(
       erros: erros,
       valor_pendente: Math.round(valorPendente * 100) / 100,
       valor_enviado: Math.round(valorEnviado * 100) / 100,
+      plataformas: painel,
+      pendencias_haisan: pendenciasHaisan,
+      // CA-4-33: sem o critério escrito pela Haisan (CL-004) não há evento de
+      // lead qualificado; só a venda vai para a Meta e o Google
+      evento_enviado: 'venda',
+      criterio_lead_qualificado: {
+        definido: false,
+        aviso: 'critério de lead qualificado pendente (CL-004)',
+      },
+      gerado_em: new Date().toISOString(),
     })
   },
   $apis.requireAuth(),
