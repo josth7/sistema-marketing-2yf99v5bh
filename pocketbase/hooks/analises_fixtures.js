@@ -307,6 +307,30 @@ routerAdd('POST', '/backend/v1/analises/eventos', (e) => {
   ev.set('created_by', e.auth.id)
   ev.set('fixture', false)
   app.save(ev)
+  // SPEC-5-001: pedido manual (tela ou reprocesso) nasce como execução `manual=true`
+  try {
+    var empM = ''
+    for (const gM of todosGrants) {
+      if (empM === '') empM = String(gM.get('empresa') || '')
+    }
+    if (empM === '') {
+      const hsM = app.findRecordsByFilter('empresas', "apelido='Haisan'", '', 1, 0)
+      if (hsM.length > 0) empM = hsM[0].id
+    }
+    const rM = new Record(app.findCollectionByNameOrId('rotina_execucoes'))
+    rM.set('chave', 'evt:' + ev.id)
+    rM.set('rotina', 'analise_quinzenal')
+    rM.set('empresa', empM)
+    rM.set('periodo_inicio', inicio)
+    rM.set('periodo_fim', fim)
+    rM.set('evento_id', ev.id)
+    rM.set('criado_em', agoraISO)
+    rM.set('resultado', 'pendente')
+    rM.set('manual', true)
+    rM.set('fixture', false)
+    rM.set('tentativas', 0)
+    app.save(rM)
+  } catch (eM) {}
   return e.json(200, {
     ok: true,
     replay: false,

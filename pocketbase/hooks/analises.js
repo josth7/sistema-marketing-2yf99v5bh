@@ -91,6 +91,9 @@ routerAdd('GET', '/backend/v1/analises/eventos', (e) => {
   for (const ev of pendentes) {
     // SPEC-4-004: evento `concorrentes` de prova (fixture da TESTE) não vai ao Maestro real
     if (String(ev.get('tipo') || '') === 'concorrentes' && ev.get('fixture') === true) continue
+    // SPEC-4-008: evento de prova da rotina (fixture `loop01fx:` da TESTE) também não vai
+    if (ev.get('fixture') === true && String(ev.get('dedupe_key') || '').indexOf('loop01fx:') === 0)
+      continue
     itens.push({
       id: ev.id,
       uuid: ev.get('uuid'),
@@ -550,6 +553,14 @@ routerAdd('POST', '/backend/v1/analises', (e) => {
   } catch (eSave) {
     return e.json(500, { ok: false, erro: 'falha_gravacao', detalhe: String(eSave).slice(0, 200) })
   }
+  // SPEC-4-008: liga a análise à execução da rotina deste evento (só se a linha existe)
+  try {
+    const exR = app.findRecordsByFilter('rotina_execucoes', "chave='evt:" + ev.id + "'", '', 1, 0)
+    if (exR.length > 0 && String(exR[0].get('analise_id') || '') === '') {
+      exR[0].set('analise_id', ana.id)
+      app.save(exR[0])
+    }
+  } catch (eR) {}
   // vincula o resumo à análise criada
   if (resumo_info) {
     try {

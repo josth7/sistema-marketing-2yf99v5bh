@@ -227,6 +227,38 @@ routerAdd('POST', '/backend/v1/analises/eventos/{id}/consumir', (e) => {
   ev.set('tentativas', Number(ev.get('tentativas') || 0) + 1)
   ev.set('entregue_em', new Date().toISOString())
   app.save(ev)
+  // SPEC-4-008: registro da execução da rotina (uma linha por evento; falha aqui não muda o canal)
+  try {
+    const fixX = ev.get('fixture') === true
+    var empX = String(ev.get('empresa') || '')
+    if (empX === '' && !fixX) {
+      const hsX = app.findRecordsByFilter('empresas', "apelido='Haisan'", '', 1, 0)
+      if (hsX.length > 0) empX = hsX[0].id
+    }
+    const agX = new Date().toISOString()
+    const exX = app.findRecordsByFilter('rotina_execucoes', "chave='evt:" + ev.id + "'", '', 1, 0)
+    var rX = exX.length > 0 ? exX[0] : null
+    if (!rX) {
+      const conc = String(ev.get('tipo') || '') === 'concorrentes'
+      rX = new Record(app.findCollectionByNameOrId('rotina_execucoes'))
+      rX.set('chave', 'evt:' + ev.id)
+      rX.set('rotina', conc ? 'parecer_concorrentes' : 'analise_quinzenal')
+      rX.set('empresa', empX)
+      rX.set('periodo_inicio', String(ev.get('period_start') || ''))
+      rX.set('periodo_fim', String(ev.get('period_end') || ''))
+      rX.set('evento_id', ev.id)
+      rX.set('criado_em', agX)
+      rX.set('manual', String(ev.get('origem') || '') === 'solicitacao_manual')
+      rX.set('fixture', fixX)
+      rX.set('tentativas', 0)
+    }
+    rX.set('resultado', 'em_andamento')
+    if (String(rX.get('iniciou_em') || '') === '') rX.set('iniciou_em', agX)
+    rX.set('terminou_em', '')
+    rX.set('motivo', '')
+    rX.set('tentativas', Number(rX.get('tentativas') || 0) + 1)
+    app.save(rX)
+  } catch (eX) {}
   return e.json(200, { ok: true, replay: false, estado: 'entregue' })
 })
 
@@ -293,6 +325,49 @@ routerAdd('POST', '/backend/v1/analises/eventos/{id}/concluir', (e) => {
   ev.set('estado', 'concluido')
   ev.set('concluido_em', new Date().toISOString())
   app.save(ev)
+  // SPEC-4-008: registro da execução da rotina (uma linha por evento; falha aqui não muda o canal)
+  try {
+    const fixX = ev.get('fixture') === true
+    var empX = String(ev.get('empresa') || '')
+    if (empX === '' && !fixX) {
+      const hsX = app.findRecordsByFilter('empresas', "apelido='Haisan'", '', 1, 0)
+      if (hsX.length > 0) empX = hsX[0].id
+    }
+    const agX = new Date().toISOString()
+    const exX = app.findRecordsByFilter('rotina_execucoes', "chave='evt:" + ev.id + "'", '', 1, 0)
+    var rX = exX.length > 0 ? exX[0] : null
+    if (!rX) {
+      const conc = String(ev.get('tipo') || '') === 'concorrentes'
+      rX = new Record(app.findCollectionByNameOrId('rotina_execucoes'))
+      rX.set('chave', 'evt:' + ev.id)
+      rX.set('rotina', conc ? 'parecer_concorrentes' : 'analise_quinzenal')
+      rX.set('empresa', empX)
+      rX.set('periodo_inicio', String(ev.get('period_start') || ''))
+      rX.set('periodo_fim', String(ev.get('period_end') || ''))
+      rX.set('evento_id', ev.id)
+      rX.set('criado_em', agX)
+      rX.set('manual', String(ev.get('origem') || '') === 'solicitacao_manual')
+      rX.set('fixture', fixX)
+      rX.set('tentativas', 0)
+    }
+    var anaX = String(rX.get('analise_id') || '')
+    if (anaX === '') {
+      const asX = app.findRecordsByFilter('analyses', "event_id='" + ev.id + "'", '', 1, 0)
+      if (asX.length > 0) anaX = asX[0].id
+    }
+    const tardeX = String(rX.get('resultado') || '') === 'falhou'
+    if (String(rX.get('iniciou_em') || '') === '') rX.set('iniciou_em', agX)
+    rX.set('terminou_em', agX)
+    if (anaX !== '') {
+      rX.set('resultado', 'ok')
+      rX.set('analise_id', anaX)
+      rX.set('motivo', tardeX ? 'concluída depois de marcada falhou (fora das 48 h)' : '')
+    } else {
+      rX.set('resultado', 'falhou')
+      rX.set('motivo', 'concluído sem análise registrada')
+    }
+    app.save(rX)
+  } catch (eX) {}
   return e.json(200, { ok: true, replay: false, estado: 'concluido' })
 })
 
@@ -360,5 +435,36 @@ routerAdd('POST', '/backend/v1/analises/eventos/{id}/erro', (e) => {
     ev.set('estado', 'erro')
   }
   app.save(ev)
+  // SPEC-4-008: registro da execução da rotina (uma linha por evento; falha aqui não muda o canal)
+  try {
+    const fixX = ev.get('fixture') === true
+    var empX = String(ev.get('empresa') || '')
+    if (empX === '' && !fixX) {
+      const hsX = app.findRecordsByFilter('empresas', "apelido='Haisan'", '', 1, 0)
+      if (hsX.length > 0) empX = hsX[0].id
+    }
+    const agX = new Date().toISOString()
+    const exX = app.findRecordsByFilter('rotina_execucoes', "chave='evt:" + ev.id + "'", '', 1, 0)
+    var rX = exX.length > 0 ? exX[0] : null
+    if (!rX) {
+      const conc = String(ev.get('tipo') || '') === 'concorrentes'
+      rX = new Record(app.findCollectionByNameOrId('rotina_execucoes'))
+      rX.set('chave', 'evt:' + ev.id)
+      rX.set('rotina', conc ? 'parecer_concorrentes' : 'analise_quinzenal')
+      rX.set('empresa', empX)
+      rX.set('periodo_inicio', String(ev.get('period_start') || ''))
+      rX.set('periodo_fim', String(ev.get('period_end') || ''))
+      rX.set('evento_id', ev.id)
+      rX.set('criado_em', agX)
+      rX.set('manual', String(ev.get('origem') || '') === 'solicitacao_manual')
+      rX.set('fixture', fixX)
+      rX.set('tentativas', 0)
+    }
+    if (String(rX.get('iniciou_em') || '') === '') rX.set('iniciou_em', agX)
+    rX.set('terminou_em', agX)
+    rX.set('resultado', 'falhou')
+    rX.set('motivo', (motivo + ' (tentativa ' + tent + '/3)').slice(0, 500))
+    app.save(rX)
+  } catch (eX) {}
   return e.json(200, { ok: true, tentativas: tent, estado: ev.get('estado') })
 })
