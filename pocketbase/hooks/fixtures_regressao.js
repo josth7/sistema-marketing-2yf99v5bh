@@ -803,10 +803,18 @@ routerAdd(
       } catch (x) {}
     }
     const telFx = ['55', '00', '9', '0000', '5003'].join('')
-    del('decisions', "title~'FX5003' && created_by='" + e.auth.id + "'", 'decisoes')
-    del('alerts', "criterion_uuid~'fx5003-'", 'alertas')
-    del('alert_criteria', "uuid~'fx5003-'", 'criterios')
-    del('metricas_diarias', "empresa='" + idT + "' && campanha_id~'fx5003-'", 'metricas')
+    // so_decisoes: só as decisões FX5003 (antes de apagar a análise a que se ligam)
+    if (b.so_decisoes === true) {
+      del('decisions', "title~'FX5003' && created_by='" + e.auth.id + "'", 'decisoes')
+      return e.json(200, { ok: true, apagados: apagados })
+    }
+    // so_lead: só o lead/conversa da prova R-06 (as outras provas contam os leads da TESTE)
+    if (b.so_lead !== true) {
+      del('decisions', "title~'FX5003' && created_by='" + e.auth.id + "'", 'decisoes')
+      del('alerts', "criterion_uuid~'fx5003-'", 'alertas')
+      del('alert_criteria', "uuid~'fx5003-'", 'criterios')
+      del('metricas_diarias', "empresa='" + idT + "' && campanha_id~'fx5003-'", 'metricas')
+    }
     del('whatsapp_eventos', "dedupe_key~'fx5003-'", 'eventos_wa')
     // lead da prova R-06 (telefone fictício fx5003, só fixture)
     try {
