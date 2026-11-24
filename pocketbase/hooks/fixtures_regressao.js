@@ -215,7 +215,7 @@ routerAdd(
       r.set('state', st)
       r.set('metric', 'custo_por_resultado')
       r.set('canal', 'google_ads')
-      r.set('objetivo', 'leads')
+      r.set('objetivo', 'vendas')
       r.set('result_type', 'conversoes')
       r.set('natureza', 'pago')
       r.set('direction', 'increase')
