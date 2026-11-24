@@ -308,8 +308,11 @@ routerAdd(
       } catch (x) {}
       const fonte =
         email.indexOf('criterios.fixture.') === 0 ? 'alertas_fixtures' : 'metricas_diarias'
-      let linhas = 0
+      // o tick só gera alerta quando as DUAS janelas têm dado (cobertura igual e
+      // base > 0): regra de fora com dado numa janela só não é tocada
+      const porJanela = []
       for (const j of janelas(String(c.get('period_kind') || ''))) {
+        let linhas = 0
         try {
           linhas += app.findRecordsByFilter(
             fonte,
@@ -329,8 +332,10 @@ routerAdd(
             0,
           ).length
         } catch (x) {}
+        porJanela.push(linhas)
       }
-      if (linhas > 0) conflitos.push({ criterio: c.id, linhas: linhas })
+      if (porJanela.length === 2 && porJanela[0] > 0 && porJanela[1] > 0)
+        conflitos.push({ criterio: c.id, linhas: porJanela })
     }
     return e.json(200, {
       ok: true,
