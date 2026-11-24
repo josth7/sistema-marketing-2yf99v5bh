@@ -515,6 +515,42 @@ routerAdd(
             execucoes: contar('rotina_execucoes', 'fixture=false'),
           },
           baseline_haisan: { quinzenas: quinz.length, com_analise: com, detalhe: det },
+          // portas do ciclo real (só contagens): sem política aprovada o cron não cria evento
+          portas_ciclo_real: (function () {
+            var aviso = null
+            try {
+              for (const a of app.findRecordsByFilter(
+                'canal_avisos',
+                "tipo='rn03_sem_evento'",
+                '',
+                500,
+                0,
+              )) {
+                const atA = String(a.get('at') || '')
+                if (!aviso || atA > aviso.at)
+                  aviso = { at: atA, motivo: String(a.get('motivo') || '').slice(0, 200) }
+              }
+            } catch (eAv) {}
+            return {
+              politica_analise_real_aprovada: contar(
+                'analysis_policy',
+                "fixture=false && enabled=true && approved_at!=''",
+              ),
+              politica_relatorio_real_aprovada: contar(
+                'report_policy',
+                "fixture=false && enabled=true && approved_at!=''",
+              ),
+              eventos_rn03_desde_01_10: contar(
+                'analysis_events',
+                "dedupe_key~'rn03-' && created >= '2026-10-01'",
+              ),
+              relatorios_reais_desde_01_10: contar(
+                'reports',
+                "scope='' && period_start >= '2026-10-01' && report_revision=1",
+              ),
+              ultimo_aviso_rn03_sem_evento: aviso,
+            }
+          })(),
         },
         b,
       ),
