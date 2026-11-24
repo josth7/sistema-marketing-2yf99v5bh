@@ -502,7 +502,7 @@ cronAdd('analise_periodo_fechado', '30 10 * * *', () => {
         r.set('resultado', 'falhou')
         r.set(
           'motivo',
-          String(r.get('evento_id') || '') === ''
+          String(r.get('chave') || '').indexOf('semevt:') === 0
             ? ('sem evento da quinzena em 48 h — ' + String(r.get('motivo') || '')).slice(0, 500)
             : 'sem resposta do Maestro',
         )

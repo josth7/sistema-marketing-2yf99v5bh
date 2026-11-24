@@ -248,7 +248,8 @@ routerAdd('POST', '/backend/v1/analises/eventos/{id}/consumir', (e) => {
       rX.set('periodo_fim', String(ev.get('period_end') || ''))
       rX.set('evento_id', ev.id)
       rX.set('criado_em', agX)
-      rX.set('manual', String(ev.get('origem') || '') === 'solicitacao_manual')
+      // evento criado por uma pessoa (pedido pela tela/reprocesso) = execução manual
+      rX.set('manual', /^[a-z0-9]{15}$/.test(String(ev.get('created_by') || '')))
       rX.set('fixture', fixX)
       rX.set('tentativas', 0)
     }
@@ -346,7 +347,7 @@ routerAdd('POST', '/backend/v1/analises/eventos/{id}/concluir', (e) => {
       rX.set('periodo_fim', String(ev.get('period_end') || ''))
       rX.set('evento_id', ev.id)
       rX.set('criado_em', agX)
-      rX.set('manual', String(ev.get('origem') || '') === 'solicitacao_manual')
+      rX.set('manual', /^[a-z0-9]{15}$/.test(String(ev.get('created_by') || '')))
       rX.set('fixture', fixX)
       rX.set('tentativas', 0)
     }
@@ -428,7 +429,9 @@ routerAdd('POST', '/backend/v1/analises/eventos/{id}/erro', (e) => {
   const motivo = String(body.motivo || 'erro não especificado').slice(0, 200)
   const tent = Number(ev.get('tentativas') || 0) + 1
   ev.set('tentativas', tent)
-  ev.set('ultimo_erro', motivo)
+  // SPEC-4-008: o campo ultimo_erro do evento aceita 60 caracteres (motivo maior quebrava o save);
+  // o motivo inteiro (até 200) fica na execução da rotina
+  ev.set('ultimo_erro', motivo.slice(0, 60))
   if (tent >= 3) {
     ev.set('estado', 'erro_definitivo')
   } else {
@@ -456,14 +459,14 @@ routerAdd('POST', '/backend/v1/analises/eventos/{id}/erro', (e) => {
       rX.set('periodo_fim', String(ev.get('period_end') || ''))
       rX.set('evento_id', ev.id)
       rX.set('criado_em', agX)
-      rX.set('manual', String(ev.get('origem') || '') === 'solicitacao_manual')
+      rX.set('manual', /^[a-z0-9]{15}$/.test(String(ev.get('created_by') || '')))
       rX.set('fixture', fixX)
       rX.set('tentativas', 0)
     }
     if (String(rX.get('iniciou_em') || '') === '') rX.set('iniciou_em', agX)
     rX.set('terminou_em', agX)
     rX.set('resultado', 'falhou')
-    rX.set('motivo', (motivo + ' (tentativa ' + tent + '/3)').slice(0, 500))
+    rX.set('motivo', motivo.slice(0, 500))
     app.save(rX)
   } catch (eX) {}
   return e.json(200, { ok: true, tentativas: tent, estado: ev.get('estado') })

@@ -73,7 +73,8 @@ routerAdd(
     ev.set('dados_parciais', false)
     ev.set('estado', 'pendente')
     ev.set('dedupe_key', dedupe)
-    ev.set('created_by', 'fixture-loop01')
+    // manual: criado pela pessoa (como o pedido da tela) — a rota real lê `created_by`
+    ev.set('created_by', b.manual === true ? e.auth.id : 'fixture-loop01')
     ev.set('fixture', true)
     app.save(ev)
     // sem_linha: a linha nasce na rota real (consumir), que lê a origem do evento
@@ -346,7 +347,7 @@ routerAdd(
       r.set('resultado', 'falhou')
       r.set(
         'motivo',
-        String(r.get('evento_id') || '') === ''
+        String(r.get('chave') || '').indexOf('semevt:') === 0
           ? ('sem evento da quinzena em 48 h — ' + String(r.get('motivo') || '')).slice(0, 500)
           : 'sem resposta do Maestro',
       )
