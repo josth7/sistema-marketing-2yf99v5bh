@@ -151,10 +151,31 @@ routerAdd(
         site: { pixel_site: 'Pedir à agência a conferência do pixel do site e marcar aqui' },
       }
       const PAGAS = { meta_ads: 'Meta', google_ads: 'Google' }
+      // campo JSON pode vir como bytes UTF-8: decodifica de verdade (acentos)
+      const utf8 = (b) => {
+        var s = ''
+        for (var i = 0; i < b.length; ) {
+          const c = b[i++]
+          if (c < 128) s += String.fromCharCode(c)
+          else if (c < 224) s += String.fromCharCode(((c & 31) << 6) | (b[i++] & 63))
+          else if (c < 240) {
+            const c2 = b[i++]
+            const c3 = b[i++]
+            s += String.fromCharCode(((c & 15) << 12) | ((c2 & 63) << 6) | (c3 & 63))
+          } else {
+            const d2 = b[i++]
+            const d3 = b[i++]
+            const d4 = b[i++]
+            const cp = (((c & 7) << 18) | ((d2 & 63) << 12) | ((d3 & 63) << 6) | (d4 & 63)) - 65536
+            s += String.fromCharCode(55296 + (cp >> 10), 56320 + (cp & 1023))
+          }
+        }
+        return s
+      }
       const lerJ = (r) => {
         try {
           if (Array.isArray(r) && r.length > 0 && typeof r[0] === 'number')
-            return JSON.parse(String.fromCharCode.apply(null, r))
+            return JSON.parse(utf8(r))
           if (typeof r === 'string') return r === '' ? null : JSON.parse(r)
           return r || null
         } catch (x) {
@@ -554,7 +575,7 @@ routerAdd(
       const raw = r.get('manual')
       manual =
         Array.isArray(raw) && raw.length > 0 && typeof raw[0] === 'number'
-          ? JSON.parse(String.fromCharCode.apply(null, raw))
+          ? JSON.parse(decodeURIComponent(escape(String.fromCharCode.apply(null, raw))))
           : typeof raw === 'string'
             ? JSON.parse(raw || '{}')
             : raw || {}
@@ -617,10 +638,31 @@ routerAdd(
         site: { pixel_site: 'Pedir à agência a conferência do pixel do site e marcar aqui' },
       }
       const PAGAS = { meta_ads: 'Meta', google_ads: 'Google' }
+      // campo JSON pode vir como bytes UTF-8: decodifica de verdade (acentos)
+      const utf8 = (b) => {
+        var s = ''
+        for (var i = 0; i < b.length; ) {
+          const c = b[i++]
+          if (c < 128) s += String.fromCharCode(c)
+          else if (c < 224) s += String.fromCharCode(((c & 31) << 6) | (b[i++] & 63))
+          else if (c < 240) {
+            const c2 = b[i++]
+            const c3 = b[i++]
+            s += String.fromCharCode(((c & 15) << 12) | ((c2 & 63) << 6) | (c3 & 63))
+          } else {
+            const d2 = b[i++]
+            const d3 = b[i++]
+            const d4 = b[i++]
+            const cp = (((c & 7) << 18) | ((d2 & 63) << 12) | ((d3 & 63) << 6) | (d4 & 63)) - 65536
+            s += String.fromCharCode(55296 + (cp >> 10), 56320 + (cp & 1023))
+          }
+        }
+        return s
+      }
       const lerJ = (r) => {
         try {
           if (Array.isArray(r) && r.length > 0 && typeof r[0] === 'number')
-            return JSON.parse(String.fromCharCode.apply(null, r))
+            return JSON.parse(utf8(r))
           if (typeof r === 'string') return r === '' ? null : JSON.parse(r)
           return r || null
         } catch (x) {
