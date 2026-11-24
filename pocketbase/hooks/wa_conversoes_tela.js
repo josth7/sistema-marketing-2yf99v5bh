@@ -83,6 +83,9 @@ routerAdd(
     const app = $app
     const hoje = new Date().toISOString().slice(0, 10)
     var ehGestao = false
+    // SPEC-4-006: a gestão do elenco de teste (empresa TESTE) vê só as
+    // conversões fixture=true; ninguém real muda de acesso
+    const ehFixtureT = String(e.auth.getString('email') || '').indexOf('.fixture.') >= 0
     try {
       const meus = app.findRecordsByFilter(
         app.findCollectionByNameOrId('access_grants'),
@@ -98,6 +101,8 @@ routerAdd(
         if (ate !== '' && ate.slice(0, 10) < hoje) continue
         const esc = lerL(g.get('scope_accounts'))
         if (Array.isArray(esc) && esc.indexOf('*') >= 0) ehGestao = true
+        const papelT = String(g.get('role') || '')
+        if (ehFixtureT && (papelT === 'management' || papelT === 'gestao')) ehGestao = true
       }
     } catch (e0) {}
     if (!ehGestao) return e.json(404, { ok: false, erro: 'não encontrado' })
@@ -113,7 +118,7 @@ routerAdd(
     try {
       convs = app.findRecordsByFilter(
         app.findCollectionByNameOrId('conversion_events'),
-        'fixture=false',
+        'fixture=' + (ehFixtureT ? 'true' : 'false'),
         '',
         2000,
         0,
@@ -170,6 +175,15 @@ routerAdd(
         tentativas: Number(c.get('tentativas') || 0),
         enviado_em: String(c.get('enviado_em') || '').slice(0, 16),
         criado: String(c.get('created') || '').slice(0, 16),
+        // SPEC-4-006 (CA-4-23): resposta resumida de cada plataforma, já sem
+        // dado pessoal (RN-4-16, filtrada na gravação)
+        resposta_meta: String(c.get('resposta_meta') || ''),
+        meta_events_received: Number(c.get('meta_events_received') || 0) || 0,
+        resposta_google: String(c.get('resposta_google') || ''),
+        erro_google: String(c.get('erro_google') || ''),
+        enviado_google_em: String(c.get('enviado_google_em') || '').slice(0, 16),
+        tem_gclid: String(c.get('gclid') || '') !== '',
+        tem_hash_google: String(c.get('ph_google_sha256') || '') !== '',
       })
     }
 
