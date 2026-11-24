@@ -62,6 +62,7 @@ import {
   type DashboardCrm,
   type PeriodoReceita,
 } from '@/lib/marketing/crm'
+import { usePode } from '@/lib/marketing/permissoes'
 
 const ROTULO_STATUS: Record<string, string> = {
   entrada_lead: 'Entrada de lead',
@@ -167,6 +168,8 @@ function faixaDoPeriodo(p: OpcaoPeriodoReceita, agora: Date = new Date()): Perio
 }
 
 export default function Leads() {
+  // SPEC-4-003: botões de gravar só com a ação de gravação na sessão
+  const { podeAcao } = usePode()
   const [itens, setItens] = useState<Lead[]>([])
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState<string | null>(null)
@@ -1039,7 +1042,7 @@ export default function Leads() {
                   {coluna.slice(0, LIMITE_COLUNA).map((l) => (
                     <div
                       key={l.id}
-                      draggable
+                      draggable={podeAcao('write_leads', 'manage_leads')}
                       onDragStart={(e) => {
                         e.dataTransfer.setData('text/plain', l.id)
                         e.dataTransfer.effectAllowed = 'move'
@@ -1105,24 +1108,28 @@ export default function Leads() {
                           : ''}
                       </p>
                       <div className="mt-1.5 flex items-center gap-1">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-6 px-2 text-xs"
-                          disabled={STATUS_LEADS[0].valor === s.valor}
-                          onClick={() => void moverNoFunil(l, 'voltar')}
-                        >
-                          ←
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-6 px-2 text-xs"
-                          disabled={STATUS_LEADS[STATUS_LEADS.length - 1].valor === s.valor}
-                          onClick={() => void moverNoFunil(l, 'avancar')}
-                        >
-                          →
-                        </Button>
+                        {podeAcao('write_leads', 'manage_leads') && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-6 px-2 text-xs"
+                            disabled={STATUS_LEADS[0].valor === s.valor}
+                            onClick={() => void moverNoFunil(l, 'voltar')}
+                          >
+                            ←
+                          </Button>
+                        )}
+                        {podeAcao('write_leads', 'manage_leads') && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-6 px-2 text-xs"
+                            disabled={STATUS_LEADS[STATUS_LEADS.length - 1].valor === s.valor}
+                            onClick={() => void moverNoFunil(l, 'avancar')}
+                          >
+                            →
+                          </Button>
+                        )}
                         <Button
                           size="sm"
                           variant="ghost"
@@ -1505,9 +1512,11 @@ export default function Leads() {
                       inputMode="decimal"
                     />
                   </div>
-                  <Button onClick={() => void salvarDados()} disabled={salvandoDados}>
-                    {salvandoDados ? 'Salvando…' : 'Salvar dados'}
-                  </Button>
+                  {podeAcao('write_leads', 'manage_leads') && (
+                    <Button onClick={() => void salvarDados()} disabled={salvandoDados}>
+                      {salvandoDados ? 'Salvando…' : 'Salvar dados'}
+                    </Button>
+                  )}
                 </div>
               </div>
               <div className="flex items-end gap-2">
@@ -1526,12 +1535,14 @@ export default function Leads() {
                     </SelectContent>
                   </Select>
                 </div>
-                <Button
-                  onClick={() => void salvarStatus()}
-                  disabled={salvando || novoStatus === detalhe.status}
-                >
-                  {salvando ? 'Salvando…' : 'Salvar status'}
-                </Button>
+                {podeAcao('write_leads', 'manage_leads') && (
+                  <Button
+                    onClick={() => void salvarStatus()}
+                    disabled={salvando || novoStatus === detalhe.status}
+                  >
+                    {salvando ? 'Salvando…' : 'Salvar status'}
+                  </Button>
+                )}
               </div>
               {/* CA-3-72: motivo obrigatório ao descartar */}
               {novoStatus === 'descartado' && (
@@ -1574,7 +1585,7 @@ export default function Leads() {
                     Chamar no WhatsApp
                   </a>
                 )}
-                {detalhe.status !== 'fechado' && (
+                {detalhe.status !== 'fechado' && podeAcao('write_leads', 'manage_leads') && (
                   <Button size="sm" onClick={abrirConversao}>
                     Registrar conversão
                   </Button>
@@ -1592,42 +1603,44 @@ export default function Leads() {
                     </p>
                   </div>
                   {/* 17/11: trocar vendedor escolhendo o nome (pedido da Anézia) */}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Select value={novoDono} onValueChange={setNovoDono}>
-                      <SelectTrigger className="h-9 w-[200px]">
-                        <SelectValue placeholder="Trocar vendedor…" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {vendedoresLista
-                          .filter((v) => v.id !== detalhe.owner_id)
-                          .map((v) => (
-                            <SelectItem key={v.id} value={v.id}>
-                              {v.nome}
-                            </SelectItem>
-                          ))}
-                        {detalhe.owner_id && (
-                          <SelectItem value="__sem_dono__">Deixar sem dono</SelectItem>
-                        )}
-                      </SelectContent>
-                    </Select>
-                    <Button
-                      size="sm"
-                      onClick={() => void trocarVendedor()}
-                      disabled={trocando || novoDono === ''}
-                    >
-                      {trocando ? 'Trocando…' : 'Trocar'}
-                    </Button>
-                    {!detalhe.owner_id && (
+                  {podeAcao('manage_leads') && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Select value={novoDono} onValueChange={setNovoDono}>
+                        <SelectTrigger className="h-9 w-[200px]">
+                          <SelectValue placeholder="Trocar vendedor…" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {vendedoresLista
+                            .filter((v) => v.id !== detalhe.owner_id)
+                            .map((v) => (
+                              <SelectItem key={v.id} value={v.id}>
+                                {v.nome}
+                              </SelectItem>
+                            ))}
+                          {detalhe.owner_id && (
+                            <SelectItem value="__sem_dono__">Deixar sem dono</SelectItem>
+                          )}
+                        </SelectContent>
+                      </Select>
                       <Button
                         size="sm"
-                        variant="outline"
-                        onClick={() => void transferir()}
-                        disabled={transferindo}
+                        onClick={() => void trocarVendedor()}
+                        disabled={trocando || novoDono === ''}
                       >
-                        {transferindo ? 'Distribuindo…' : 'Distribuir pelo rodízio'}
+                        {trocando ? 'Trocando…' : 'Trocar'}
                       </Button>
-                    )}
-                  </div>
+                      {!detalhe.owner_id && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void transferir()}
+                          disabled={transferindo}
+                        >
+                          {transferindo ? 'Distribuindo…' : 'Distribuir pelo rodízio'}
+                        </Button>
+                      )}
+                    </div>
+                  )}
                 </div>
                 {transfErro && <p className="mt-2 text-xs text-destructive">{transfErro}</p>}
                 {transf && (

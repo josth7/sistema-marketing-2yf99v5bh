@@ -17,6 +17,7 @@ import {
   EstadoVazio,
 } from '@/components/base/estados'
 import { CabecalhoTela } from '@/components/base/visual'
+import { usePode } from '@/lib/marketing/permissoes'
 
 /**
  * Precisa de ação (CA-3-69, RN-134, 05/11).
@@ -54,6 +55,8 @@ const ROTULO_MOTIVO: Record<string, string> = {
 }
 
 export default function PrecisaAcao() {
+  // SPEC-4-003: botões de gravar só com a ação de gravação na sessão
+  const { podeAcao } = usePode()
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
   const [itens, setItens] = useState<ItemFila[]>([])
@@ -182,16 +185,18 @@ export default function PrecisaAcao() {
                     {ROTULO_MOTIVO[grupo.itens[0].motivo] || grupo.itens[0].motivo}
                   </span>
                 </p>
-                <Button
-                  size="sm"
-                  onClick={() => {
-                    setDe({ id: k, nome: grupo.nome, quantos: grupo.itens.length })
-                    setPara('')
-                    setAviso('')
-                  }}
-                >
-                  Passar carteira
-                </Button>
+                {podeAcao('manage_access') && (
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setDe({ id: k, nome: grupo.nome, quantos: grupo.itens.length })
+                      setPara('')
+                      setAviso('')
+                    }}
+                  >
+                    Passar carteira
+                  </Button>
+                )}
               </div>
               <div className="space-y-1">
                 {grupo.itens.slice(0, 8).map((i) => (

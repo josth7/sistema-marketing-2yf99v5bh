@@ -8,6 +8,7 @@ import {
   EstadoVazio,
 } from '@/components/base/estados'
 import { CabecalhoTela } from '@/components/base/visual'
+import { usePode } from '@/lib/marketing/permissoes'
 
 /**
  * Análises da IA (SPEC-3-001 + SPEC-3-002, CA-3-02/03/05).
@@ -128,6 +129,8 @@ function Evidencias({ evs }: { evs: Evidencia[] }) {
 }
 
 export default function Analises() {
+  // SPEC-4-003: botões de gravar só com a ação de gravação na sessão
+  const { podeAcao } = usePode()
   const [user, setUser] = useState(pb.authStore.isValid ? pb.authStore.record : null)
   const [email, setEmail] = useState('')
   const [senha, setSenha] = useState('')
@@ -294,13 +297,15 @@ export default function Analises() {
         subtitulo="Diagnósticos e pareceres gerados pela IA sobre períodos fechados — sempre com a evidência citada"
         acoes={
           <>
-            <button
-              onClick={() => void solicitar()}
-              disabled={pedindo}
-              className="flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-sm font-medium text-white hover:bg-primary disabled:opacity-60"
-            >
-              {pedindo ? 'Pedindo…' : 'Solicitar análise'}
-            </button>
+            {podeAcao('request_analysis') && (
+              <button
+                onClick={() => void solicitar()}
+                disabled={pedindo}
+                className="flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-sm font-medium text-white hover:bg-primary disabled:opacity-60"
+              >
+                {pedindo ? 'Pedindo…' : 'Solicitar análise'}
+              </button>
+            )}
             <button
               onClick={() => void carregar()}
               disabled={carregando}
@@ -389,16 +394,17 @@ export default function Analises() {
               </div>
               <p className="mt-2 whitespace-pre-wrap text-sm text-foreground">{item.conteudo}</p>
               <Evidencias evs={item.evidencias} />
-              {(item.tipo === 'parecer_campanha' || item.tipo === 'parecer_criativo') && (
-                <div className="mt-3">
-                  <button
-                    onClick={() => registrarDecisao(item)}
-                    className="rounded-md border border-primary px-3 py-1.5 text-xs font-medium text-primary hover:bg-violet-50"
-                  >
-                    Registrar decisão a partir desta análise
-                  </button>
-                </div>
-              )}
+              {(item.tipo === 'parecer_campanha' || item.tipo === 'parecer_criativo') &&
+                podeAcao('manage_decisions') && (
+                  <div className="mt-3">
+                    <button
+                      onClick={() => registrarDecisao(item)}
+                      className="rounded-md border border-primary px-3 py-1.5 text-xs font-medium text-primary hover:bg-violet-50"
+                    >
+                      Registrar decisão a partir desta análise
+                    </button>
+                  </div>
+                )}
             </div>
           ))}
         </div>

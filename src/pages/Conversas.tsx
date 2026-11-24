@@ -13,6 +13,7 @@ import {
   EstadoVazio,
 } from '@/components/base/estados'
 import { CabecalhoTela } from '@/components/base/visual'
+import { usePode } from '@/lib/marketing/permissoes'
 
 /**
  * Tela Conversas — WhatsApp com resposta e recado interno (SPEC-3-005).
@@ -180,6 +181,8 @@ function tempoEspera(min: number): string {
 }
 
 export default function Conversas() {
+  // SPEC-4-003: botões de gravar só com a ação de gravação na sessão
+  const { podeAcao } = usePode()
   const [conversas, setConversas] = useState<Conversa[]>([])
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState<string | null>(null)
@@ -921,115 +924,118 @@ export default function Conversas() {
                 })}
               </div>
 
-              <div className="border-t px-3 py-2">
-                {ENVIO_BLOQUEADO && (
-                  <div className="mb-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs leading-snug text-amber-900">
-                    Por enquanto responda pelo WhatsApp do celular; responder por esta tela entra na
-                    próxima etapa. Suas respostas pelo celular aparecem aqui.
-                  </div>
-                )}
+              {/* SPEC-4-003: responder só com reply_conversas/manage_atendimento */}
+              {podeAcao('reply_conversas', 'manage_atendimento') && (
+                <div className="border-t px-3 py-2">
+                  {ENVIO_BLOQUEADO && (
+                    <div className="mb-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs leading-snug text-amber-900">
+                      Por enquanto responda pelo WhatsApp do celular; responder por esta tela entra
+                      na próxima etapa. Suas respostas pelo celular aparecem aqui.
+                    </div>
+                  )}
 
-                {/* IA sugere; o vendedor revisa e envia */}
-                <div className="mb-2 flex flex-wrap items-center gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => aberta && void pedirSugestao(aberta)}
-                    disabled={sugerindo}
-                    title="A IA escreve a resposta certa para esta etapa"
-                  >
-                    <Sparkles className="text-marca-1" aria-hidden="true" />
-                    {sugerindo ? 'Pensando…' : 'Sugerir resposta'}
-                  </Button>
-                  {sugestao !== '' && (
-                    <>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => void copiarSugestao(sugestao)}
-                      >
-                        Copiar texto
-                      </Button>
-                      <span className="text-xs text-muted-foreground">
-                        Revise antes de enviar — a IA segue o roteiro, não decide preço.
-                      </span>
-                    </>
-                  )}
-                  {copiado !== '' && (
-                    <span className="text-xs font-medium text-marca-1">{copiado}</span>
-                  )}
-                </div>
-                {avisoEnvio && <p className="mb-1 text-xs text-muted-foreground">{avisoEnvio}</p>}
-                <div className="flex items-end gap-2">
-                  <input
-                    ref={fileRef}
-                    type="file"
-                    accept="image/*,video/*,audio/*,application/pdf"
-                    className="hidden"
-                    onChange={(ev) => {
-                      const f = ev.target.files && ev.target.files[0]
-                      if (f) void enviarArquivo(f)
-                    }}
-                  />
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    title="Anexar foto, vídeo ou documento"
-                    onClick={() => fileRef.current?.click()}
-                    disabled={enviando}
-                    aria-label="Anexar arquivo"
-                  >
-                    <Paperclip aria-hidden="true" />
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className={
-                      gravando
-                        ? 'border-destructive/30 bg-destructive/10 text-destructive hover:bg-destructive/15'
-                        : ''
-                    }
-                    title={gravando ? 'Parar e enviar áudio' : 'Gravar áudio'}
-                    aria-label={gravando ? 'Parar e enviar áudio' : 'Gravar áudio'}
-                    onClick={() => (gravando ? pararGravacao() : void comecarGravacao())}
-                    disabled={enviando}
-                  >
-                    {gravando ? (
+                  {/* IA sugere; o vendedor revisa e envia */}
+                  <div className="mb-2 flex flex-wrap items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => aberta && void pedirSugestao(aberta)}
+                      disabled={sugerindo}
+                      title="A IA escreve a resposta certa para esta etapa"
+                    >
+                      <Sparkles className="text-marca-1" aria-hidden="true" />
+                      {sugerindo ? 'Pensando…' : 'Sugerir resposta'}
+                    </Button>
+                    {sugestao !== '' && (
                       <>
-                        <Square aria-hidden="true" />
-                        <span className="tabular">{duracao(segundosGrav)}</span>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => void copiarSugestao(sugestao)}
+                        >
+                          Copiar texto
+                        </Button>
+                        <span className="text-xs text-muted-foreground">
+                          Revise antes de enviar — a IA segue o roteiro, não decide preço.
+                        </span>
                       </>
-                    ) : (
-                      <Mic aria-hidden="true" />
                     )}
-                  </Button>
-                  <textarea
-                    value={rascunho}
-                    onChange={(ev) => setRascunho(ev.target.value)}
-                    onKeyDown={(ev) => {
-                      if (ev.key === 'Enter' && !ev.shiftKey) {
-                        ev.preventDefault()
-                        enviarTexto()
+                    {copiado !== '' && (
+                      <span className="text-xs font-medium text-marca-1">{copiado}</span>
+                    )}
+                  </div>
+                  {avisoEnvio && <p className="mb-1 text-xs text-muted-foreground">{avisoEnvio}</p>}
+                  <div className="flex items-end gap-2">
+                    <input
+                      ref={fileRef}
+                      type="file"
+                      accept="image/*,video/*,audio/*,application/pdf"
+                      className="hidden"
+                      onChange={(ev) => {
+                        const f = ev.target.files && ev.target.files[0]
+                        if (f) void enviarArquivo(f)
+                      }}
+                    />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      title="Anexar foto, vídeo ou documento"
+                      onClick={() => fileRef.current?.click()}
+                      disabled={enviando}
+                      aria-label="Anexar arquivo"
+                    >
+                      <Paperclip aria-hidden="true" />
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className={
+                        gravando
+                          ? 'border-destructive/30 bg-destructive/10 text-destructive hover:bg-destructive/15'
+                          : ''
                       }
-                    }}
-                    rows={1}
-                    disabled={ENVIO_BLOQUEADO}
-                    placeholder={
-                      ENVIO_BLOQUEADO
-                        ? 'Envio bloqueado pela Meta — responda pelo celular'
-                        : 'Escreva a resposta… (Enter envia, Shift+Enter quebra linha)'
-                    }
-                    className="min-h-[38px] flex-1 resize-y rounded-md border border-input bg-card px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-                  />
-                  <Button
-                    size="sm"
-                    onClick={enviarTexto}
-                    disabled={ENVIO_BLOQUEADO || enviando || rascunho.trim() === ''}
-                  >
-                    {enviando ? '…' : 'Enviar'}
-                  </Button>
+                      title={gravando ? 'Parar e enviar áudio' : 'Gravar áudio'}
+                      aria-label={gravando ? 'Parar e enviar áudio' : 'Gravar áudio'}
+                      onClick={() => (gravando ? pararGravacao() : void comecarGravacao())}
+                      disabled={enviando}
+                    >
+                      {gravando ? (
+                        <>
+                          <Square aria-hidden="true" />
+                          <span className="tabular">{duracao(segundosGrav)}</span>
+                        </>
+                      ) : (
+                        <Mic aria-hidden="true" />
+                      )}
+                    </Button>
+                    <textarea
+                      value={rascunho}
+                      onChange={(ev) => setRascunho(ev.target.value)}
+                      onKeyDown={(ev) => {
+                        if (ev.key === 'Enter' && !ev.shiftKey) {
+                          ev.preventDefault()
+                          enviarTexto()
+                        }
+                      }}
+                      rows={1}
+                      disabled={ENVIO_BLOQUEADO}
+                      placeholder={
+                        ENVIO_BLOQUEADO
+                          ? 'Envio bloqueado pela Meta — responda pelo celular'
+                          : 'Escreva a resposta… (Enter envia, Shift+Enter quebra linha)'
+                      }
+                      className="min-h-[38px] flex-1 resize-y rounded-md border border-input bg-card px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+                    />
+                    <Button
+                      size="sm"
+                      onClick={enviarTexto}
+                      disabled={ENVIO_BLOQUEADO || enviando || rascunho.trim() === ''}
+                    >
+                      {enviando ? '…' : 'Enviar'}
+                    </Button>
+                  </div>
                 </div>
-              </div>
+              )}
             </>
           )}
         </div>

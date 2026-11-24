@@ -13,6 +13,7 @@ import {
   EstadoVazio,
 } from '@/components/base/estados'
 import { CabecalhoTela } from '@/components/base/visual'
+import { usePode } from '@/lib/marketing/permissoes'
 
 /**
  * Administração — avisos liga/desliga (CA-3-48, SPEC-3-010, 06/11).
@@ -67,6 +68,77 @@ const DIAS = [
   { v: '6', r: 'Sáb' },
   { v: '0', r: 'Dom' },
 ]
+
+type MudancaAgencia = { quando: string; ligado: boolean; autor: string }
+
+/**
+ * Interruptor "Agência pode ler conversas de clientes" (SPEC-4-003, CL-040).
+ * Por empresa (a empresa ativa). Padrão: desligado. Ligar ou desligar dá ou
+ * tira `read_conversas` só da conta de agência desta empresa e fica na
+ * auditoria. Aparece só para quem tem manage_access.
+ */
+function InterruptorAgencia() {
+  const { temAcao, carregado } = usePode()
+  const podeGerir = carregado && temAcao('manage_access')
+  const [ligado, setLigado] = useState<boolean | null>(null)
+  const [historico, setHistorico] = useState<MudancaAgencia[]>([])
+  const [erroI, setErroI] = useState('')
+
+  const ler = useCallback(async () => {
+    try {
+      const r = (await pb.send('/backend/v1/admin/agencia-conversas', { method: 'GET' })) as {
+        ligado?: boolean
+        historico?: MudancaAgencia[]
+      }
+      setLigado(r.ligado === true)
+      setHistorico(Array.isArray(r.historico) ? r.historico : [])
+      setErroI('')
+    } catch (e) {
+      setErroI(e instanceof Error ? e.message : String(e))
+    }
+  }, [])
+
+  useEffect(() => {
+    if (podeGerir) void ler()
+  }, [podeGerir, ler])
+
+  if (!podeGerir) return null
+  const ultima = historico.length > 0 ? historico[0] : null
+  return (
+    <div className="space-y-2 rounded-cartao border bg-muted/30 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="text-sm font-semibold">Agência pode ler conversas de clientes</p>
+          <p className="text-xs text-muted-foreground">
+            Conversas têm dados pessoais de clientes. Padrão: desligado.
+          </p>
+        </div>
+        {ligado !== null && (
+          <ChaveEstado
+            ligada={ligado}
+            dica="Liga ou desliga a leitura das conversas pela conta da agência desta empresa"
+            aoMudar={async (novo) => {
+              await pb.send('/backend/v1/admin/agencia-conversas', {
+                method: 'POST',
+                body: JSON.stringify({ ligado: novo }),
+                headers: { 'Content-Type': 'application/json' },
+              })
+              await ler()
+            }}
+          />
+        )}
+      </div>
+      {erroI && <p className="text-xs text-red-600">{erroI}</p>}
+      {ultima && (
+        <p className="text-xs text-muted-foreground">
+          Última mudança: {ultima.ligado ? 'ligado' : 'desligado'} em{' '}
+          {ultima.quando.replace('T', ' ').slice(0, 16)}
+          {ultima.autor ? ' por ' + ultima.autor : ''}
+        </p>
+      )}
+    </div>
+  )
+}
 
 export default function Admin() {
   const [carregando, setCarregando] = useState(true)
@@ -233,6 +305,8 @@ export default function Admin() {
         titulo="Administração"
         subtitulo="Liga e desliga os avisos do sistema. Cada alteração vira uma versão com autor e pode ser desfeita."
       />
+
+      <InterruptorAgencia />
 
       {aviso && (
         <div className="rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">

@@ -14,6 +14,7 @@ import {
   EstadoVazio,
 } from '@/components/base/estados'
 import { CabecalhoTela } from '@/components/base/visual'
+import { usePode } from '@/lib/marketing/permissoes'
 
 /**
  * Fila de análise de alertas (SPEC-2-002, card f7591165, CA-2-06/07).
@@ -84,6 +85,8 @@ function dataCurta(iso: string): string {
 }
 
 export default function Alertas() {
+  // SPEC-4-003: botões de gravar só com a ação de gravação na sessão
+  const { podeAcao } = usePode()
   const [user, setUser] = useState(pb.authStore.isValid ? pb.authStore.record : null)
   const [email, setEmail] = useState('')
   const [senha, setSenha] = useState('')
@@ -285,7 +288,7 @@ export default function Alertas() {
                 </span>{' '}
                 · quem acompanha: {item.responsible_email ?? 'ninguém definido'}
               </p>
-              {item.state !== 'closed' && (
+              {item.state !== 'closed' && podeAcao('manage_alerts') && (
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   {item.state === 'open' && (
                     <button

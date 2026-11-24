@@ -41,6 +41,7 @@ import {
   TIPOS_RESULTADO,
   resumoCriterio,
 } from '@/lib/marketing/criterios'
+import { usePode } from '@/lib/marketing/permissoes'
 
 const ROTULO: Record<string, string> = {
   gasto: 'Gasto (R$)',
@@ -107,6 +108,8 @@ const VAZIO = {
 }
 
 export default function Criterios() {
+  // SPEC-4-003: botões de gravar só com a ação de gravação na sessão
+  const { podeAcao } = usePode()
   const [itens, setItens] = useState<CriterioItem[]>([])
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState<string | null>(null)
@@ -455,9 +458,11 @@ export default function Criterios() {
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <Button onClick={salvar} disabled={salvando}>
-              {salvando ? 'Salvando…' : 'Salvar rascunho'}
-            </Button>
+            {podeAcao('manage_criteria') && (
+              <Button onClick={salvar} disabled={salvando}>
+                {salvando ? 'Salvando…' : 'Salvar rascunho'}
+              </Button>
+            )}
             <span className="text-xs text-muted-foreground">
               Rascunho pode nascer incompleto — completar antes de aprovar.
             </span>
@@ -512,13 +517,13 @@ export default function Criterios() {
                       .join(' · ') || 'recorte incompleto'}
                   </p>
                   <div className="flex flex-wrap gap-2 pt-1">
-                    {it.state === 'draft' && (
+                    {it.state === 'draft' && podeAcao('approve_criteria') && (
                       <Button size="sm" variant="outline" onClick={() => aprovar(it)}>
                         <CheckCircle2 className="h-4 w-4" />
                         Aprovar
                       </Button>
                     )}
-                    {it.state !== 'archived' && (
+                    {it.state !== 'archived' && podeAcao('manage_criteria', 'approve_criteria') && (
                       <Button size="sm" variant="ghost" onClick={() => arquivar(it)}>
                         <Archive className="h-4 w-4" />
                         Arquivar

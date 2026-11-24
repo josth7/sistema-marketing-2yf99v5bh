@@ -9,6 +9,7 @@ import {
   EstadoVazio,
 } from '@/components/base/estados'
 import { CabecalhoTela } from '@/components/base/visual'
+import { usePode } from '@/lib/marketing/permissoes'
 
 /**
  * Caixa de entrada (SPEC-2-004, card a70d5ab8, CA-2-11).
@@ -51,6 +52,8 @@ function rotuloQuinzena(item: ItemCaixa): string {
 }
 
 export default function Caixa() {
+  // SPEC-4-003: botões de gravar só com a ação de gravação na sessão
+  const { podeAcao } = usePode()
   const [user, setUser] = useState(pb.authStore.isValid ? pb.authStore.record : null)
   const [email, setEmail] = useState('')
   const [senha, setSenha] = useState('')
@@ -443,28 +446,30 @@ export default function Caixa() {
                       value={notaRejeicao}
                       onChange={(ev) => setNotaRejeicao(ev.target.value)}
                     />
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        onClick={() => void revisarNoModal('aprovar')}
-                        className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white hover:bg-primary"
-                      >
-                        Aprovar
-                      </button>
-                      <button
-                        onClick={() => void revisarNoModal('editar')}
-                        disabled={!textoEditado.trim() || textoEditado.length > 2500}
-                        className="rounded-md border border-border bg-white px-3 py-1.5 text-sm font-medium hover:bg-gray-50 disabled:opacity-50"
-                      >
-                        Salvar e publicar editado
-                      </button>
-                      <button
-                        onClick={() => void revisarNoModal('rejeitar')}
-                        disabled={!notaRejeicao.trim()}
-                        className="rounded-md border border-red-300 bg-white px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
-                      >
-                        Rejeitar
-                      </button>
-                    </div>
+                    {podeAcao('review_ai_summary') && (
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          onClick={() => void revisarNoModal('aprovar')}
+                          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white hover:bg-primary"
+                        >
+                          Aprovar
+                        </button>
+                        <button
+                          onClick={() => void revisarNoModal('editar')}
+                          disabled={!textoEditado.trim() || textoEditado.length > 2500}
+                          className="rounded-md border border-border bg-white px-3 py-1.5 text-sm font-medium hover:bg-gray-50 disabled:opacity-50"
+                        >
+                          Salvar e publicar editado
+                        </button>
+                        <button
+                          onClick={() => void revisarNoModal('rejeitar')}
+                          disabled={!notaRejeicao.trim()}
+                          className="rounded-md border border-red-300 bg-white px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+                        >
+                          Rejeitar
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <p className="mt-2 whitespace-pre-wrap text-sm text-gray-900">

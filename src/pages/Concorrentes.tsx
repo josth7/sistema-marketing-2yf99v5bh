@@ -33,6 +33,7 @@ import {
   criarObs,
   type ObsConcorrente,
 } from '@/lib/marketing/concorrentes'
+import { usePode } from '@/lib/marketing/permissoes'
 
 const ROTULO_TIPO: Record<string, string> = {
   preco: 'Preço',
@@ -51,6 +52,8 @@ const COR_TIPO: Record<string, string> = {
 }
 
 export default function Concorrentes() {
+  // SPEC-4-003: botões de gravar só com a ação de gravação na sessão
+  const { podeAcao } = usePode()
   const [itens, setItens] = useState<ObsConcorrente[]>([])
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState<string | null>(null)
@@ -221,9 +224,16 @@ export default function Concorrentes() {
             {c}: <strong>{contagem[c] ?? 0}</strong>
           </button>
         ))}
-        <Button size="sm" className="ml-auto" onClick={() => setAbrirCriar(true)} disabled={!user}>
-          Registrar observação
-        </Button>
+        {podeAcao('manage_leads') && (
+          <Button
+            size="sm"
+            className="ml-auto"
+            onClick={() => setAbrirCriar(true)}
+            disabled={!user}
+          >
+            Registrar observação
+          </Button>
+        )}
       </div>
 
       {msg && (

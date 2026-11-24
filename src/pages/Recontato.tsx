@@ -11,6 +11,7 @@ import {
   EstadoVazio,
 } from '@/components/base/estados'
 import { CabecalhoTela } from '@/components/base/visual'
+import { usePode } from '@/lib/marketing/permissoes'
 
 /**
  * Clientes para recontatar (CA-3-47, RN-139, 05/11).
@@ -49,6 +50,8 @@ const ROTULO_STATUS: Record<string, string> = {
 }
 
 export default function Recontato() {
+  // SPEC-4-003: botões de gravar só com a ação de gravação na sessão
+  const { podeAcao } = usePode()
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
   const [itens, setItens] = useState<ClienteRecontato[]>([])
@@ -172,14 +175,16 @@ export default function Recontato() {
                       Chamar no WhatsApp
                     </a>
                   )}
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={marcando === c.id}
-                    onClick={() => void marcarContatado(c)}
-                  >
-                    {marcando === c.id ? 'Salvando…' : 'Já chamei'}
-                  </Button>
+                  {podeAcao('write_leads', 'manage_leads') && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={marcando === c.id}
+                      onClick={() => void marcarContatado(c)}
+                    >
+                      {marcando === c.id ? 'Salvando…' : 'Já chamei'}
+                    </Button>
+                  )}
                 </div>
               </div>
             ))}

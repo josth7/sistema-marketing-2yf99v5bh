@@ -15,6 +15,7 @@ import { linkChamarWhatsapp } from '@/lib/marketing/crm'
 import { Dica, DicaNumero } from '@/components/base/dica'
 import { EstadoCarregando, EstadoErro, EstadoVazio } from '@/components/base/estados'
 import { CabecalhoTela, PilulasFiltro } from '@/components/base/visual'
+import { usePode } from '@/lib/marketing/permissoes'
 
 /**
  * Conversas esperando resposta (06/11; filtros e aviso aos vendedores 17/11).
@@ -75,6 +76,8 @@ const semAcento = (t: string) =>
     .toLowerCase()
 
 export default function Esperando() {
+  // SPEC-4-003: botões de gravar só com a ação de gravação na sessão
+  const { podeAcao } = usePode()
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
   const [dados, setDados] = useState<Resposta | null>(null)
@@ -225,7 +228,7 @@ export default function Esperando() {
                     que o cliente falou e o link para responder na hora.
                   </p>
                 </div>
-                {!previaAviso && (
+                {!previaAviso && podeAcao() && (
                   <Button size="sm" onClick={() => void avisar(true)} disabled={avisando}>
                     {avisando ? 'Calculando…' : 'Avisar vendedores'}
                   </Button>
@@ -399,24 +402,26 @@ export default function Esperando() {
                       Chamar no WhatsApp
                     </a>
                   )}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={async () => {
-                      try {
-                        await pb.send('/backend/v1/gestao/esperando/resolver', {
-                          method: 'POST',
-                          body: JSON.stringify({ conversa: i.id }),
-                          headers: { 'Content-Type': 'application/json' },
-                        })
-                        await carregar()
-                      } catch (e) {
-                        setErro(e instanceof Error ? e.message : String(e))
-                      }
-                    }}
-                  >
-                    Resolvida
-                  </Button>
+                  {podeAcao('write_leads', 'manage_leads', 'manage_atendimento') && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={async () => {
+                        try {
+                          await pb.send('/backend/v1/gestao/esperando/resolver', {
+                            method: 'POST',
+                            body: JSON.stringify({ conversa: i.id }),
+                            headers: { 'Content-Type': 'application/json' },
+                          })
+                          await carregar()
+                        } catch (e) {
+                          setErro(e instanceof Error ? e.message : String(e))
+                        }
+                      }}
+                    >
+                      Resolvida
+                    </Button>
+                  )}
                   <Dica texto="Há quanto tempo o cliente espera resposta">
                     <Badge
                       variant={

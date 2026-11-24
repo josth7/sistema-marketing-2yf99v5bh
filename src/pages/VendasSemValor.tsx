@@ -18,6 +18,7 @@ import {
   EstadoVazio,
 } from '@/components/base/estados'
 import { CabecalhoTela } from '@/components/base/visual'
+import { usePode } from '@/lib/marketing/permissoes'
 
 /**
  * Vendas sem valor (04/11).
@@ -50,6 +51,8 @@ interface VendaSemValor {
 }
 
 export default function VendasSemValor() {
+  // SPEC-4-003: botões de gravar só com a ação de gravação na sessão
+  const { podeAcao } = usePode()
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
   const [itens, setItens] = useState<VendaSemValor[]>([])
@@ -186,9 +189,11 @@ export default function VendasSemValor() {
                       {v.telefone} · {v.origem} · lead de {v.data_lead || '?'}
                     </p>
                   </div>
-                  <Button size="sm" onClick={() => abrir(v)}>
-                    Informar valor
-                  </Button>
+                  {podeAcao('write_leads', 'manage_leads', 'manage_metrics') && (
+                    <Button size="sm" onClick={() => abrir(v)}>
+                      Informar valor
+                    </Button>
+                  )}
                 </div>
               ))}
             </CardContent>

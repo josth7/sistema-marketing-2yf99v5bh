@@ -45,6 +45,7 @@ import {
   type SnapshotRelatorio,
 } from '@/lib/marketing/relatorio'
 import { formatarInteiro, formatarMoeda } from '@/lib/marketing/types'
+import { usePode } from '@/lib/marketing/permissoes'
 
 interface ErrosServidor {
   ok: boolean
@@ -94,6 +95,8 @@ function quinzenasFechadas(): Array<{ value: string; label: string }> {
 }
 
 export default function Relatorios() {
+  // SPEC-4-003: botões de gravar só com a ação de gravação na sessão
+  const { podeAcao } = usePode()
   const [itens, setItens] = useState<RelatorioItem[]>([])
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState<string | null>(null)
@@ -362,13 +365,15 @@ export default function Relatorios() {
           Envio automático: <strong>DESATIVADO</strong> — aguarda confirmação do calendário e dos
           destinatários pelo dono. Provas do job automático usam política de teste (fixture).
         </span>
-        <button
-          onClick={() => void rodarJobAgora()}
-          disabled={tickRodando}
-          className="ml-auto shrink-0 rounded-md border border-amber-300 bg-white px-3 py-1.5 text-xs font-medium text-amber-900 hover:bg-amber-50 disabled:opacity-60"
-        >
-          {tickRodando ? 'Rodando…' : 'Rodar job agora (teste)'}
-        </button>
+        {podeAcao('approve_reports', 'manage_criteria') && (
+          <button
+            onClick={() => void rodarJobAgora()}
+            disabled={tickRodando}
+            className="ml-auto shrink-0 rounded-md border border-amber-300 bg-white px-3 py-1.5 text-xs font-medium text-amber-900 hover:bg-amber-50 disabled:opacity-60"
+          >
+            {tickRodando ? 'Rodando…' : 'Rodar job agora (teste)'}
+          </button>
+        )}
       </div>
 
       {tickResultado && (
@@ -443,9 +448,11 @@ export default function Relatorios() {
                 <p className="text-sm text-destructive">{errosCampo['period_start']}</p>
               )}
             </div>
-            <Button onClick={() => void gerar()} disabled={gerando || !periodo}>
-              {gerando ? 'Gerando…' : 'Gerar relatório'}
-            </Button>
+            {podeAcao('approve_reports', 'manage_criteria') && (
+              <Button onClick={() => void gerar()} disabled={gerando || !periodo}>
+                {gerando ? 'Gerando…' : 'Gerar relatório'}
+              </Button>
+            )}
             {aviso && <p className="text-sm text-foreground">{aviso}</p>}
           </CardContent>
         </Card>
@@ -498,9 +505,11 @@ export default function Relatorios() {
                       >
                         {aberto === it.id ? 'Abrindo…' : 'Ver prévia'}
                       </Button>
-                      <Button size="sm" variant="outline" onClick={() => abrirRepublicar(it.id)}>
-                        Republicar com motivo
-                      </Button>
+                      {podeAcao('approve_reports', 'manage_criteria') && (
+                        <Button size="sm" variant="outline" onClick={() => abrirRepublicar(it.id)}>
+                          Republicar com motivo
+                        </Button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -559,35 +568,37 @@ export default function Relatorios() {
                           value={resumoNota}
                           onChange={(ev) => setResumoNota(ev.target.value)}
                         />
-                        <div className="flex gap-2">
-                          <Button
-                            size="sm"
-                            onClick={() => revisarResumo('aprovar')}
-                            disabled={resumoEnviando}
-                          >
-                            Aprovar
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => revisarResumo('editar')}
-                            disabled={
-                              resumoEnviando ||
-                              resumoTexto.trim() === '' ||
-                              resumoTexto.length > 2500
-                            }
-                          >
-                            Salvar e publicar editado
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="destructive"
-                            onClick={() => revisarResumo('rejeitar')}
-                            disabled={resumoEnviando || resumoNota.trim() === ''}
-                          >
-                            Rejeitar
-                          </Button>
-                        </div>
+                        {podeAcao('review_ai_summary') && (
+                          <div className="flex gap-2">
+                            <Button
+                              size="sm"
+                              onClick={() => revisarResumo('aprovar')}
+                              disabled={resumoEnviando}
+                            >
+                              Aprovar
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => revisarResumo('editar')}
+                              disabled={
+                                resumoEnviando ||
+                                resumoTexto.trim() === '' ||
+                                resumoTexto.length > 2500
+                              }
+                            >
+                              Salvar e publicar editado
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              onClick={() => revisarResumo('rejeitar')}
+                              disabled={resumoEnviando || resumoNota.trim() === ''}
+                            >
+                              Rejeitar
+                            </Button>
+                          </div>
+                        )}
                       </div>
                     )}
                     {resumo.estado !== 'aguardando_revisao' && (

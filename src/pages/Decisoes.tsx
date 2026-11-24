@@ -16,6 +16,7 @@ import { CabecalhoTela } from '@/components/base/visual'
 import pb from '@/lib/pocketbase/client'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
 import { rotuloEstado } from '@/lib/marketing/decisoes'
+import { usePode } from '@/lib/marketing/permissoes'
 
 /**
  * Página de Decisões (SPEC-2-003, card edd618c7 + SPEC-3-002, RN-17).
@@ -73,6 +74,8 @@ function paramsDaAnalise(): { id: string; titulo: string; justificativa: string 
 }
 
 export default function Decisoes() {
+  // SPEC-4-003: botões de gravar só com a ação de gravação na sessão
+  const { podeAcao } = usePode()
   const [itens, setItens] = useState<DecisaoItem[]>([])
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState<string | null>(null)
@@ -362,9 +365,11 @@ export default function Decisoes() {
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <Button onClick={salvar} disabled={salvando}>
-              {salvando ? 'Salvando…' : 'Registrar decisão'}
-            </Button>
+            {podeAcao('manage_decisions') && (
+              <Button onClick={salvar} disabled={salvando}>
+                {salvando ? 'Salvando…' : 'Registrar decisão'}
+              </Button>
+            )}
             <span className="text-xs text-muted-foreground">
               * obrigatórios — revisão a partir de amanhã.
             </span>
@@ -422,15 +427,17 @@ export default function Decisoes() {
                         onChange={(e) => setResultado(e.target.value)}
                         placeholder="resultado da revisão (obrigatório p/ encerrar)"
                       />
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => encerrar(it)}
-                        disabled={fechando === it.id}
-                      >
-                        <CheckCircle2 className="h-4 w-4" />
-                        Encerrar
-                      </Button>
+                      {podeAcao('manage_decisions') && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => encerrar(it)}
+                          disabled={fechando === it.id}
+                        >
+                          <CheckCircle2 className="h-4 w-4" />
+                          Encerrar
+                        </Button>
+                      )}
                     </div>
                   )}
                   {it.state === 'closed' && it.review_outcome && (
