@@ -25,6 +25,71 @@ cronAdd('wa_conversao_meta', '*/5 * * * *', () => {
   try {
     const app = $app
     const colConv = app.findCollectionByNameOrId('conversion_events')
+    // ===== resposta resumida das plataformas (SPEC-4-006, RN-4-16) — bloco
+    // idêntico em wa_conversao_meta.js, wa_conversoes_google.js e
+    // fixtures_conversoes.js (o JSVM não deixa compartilhar função) =====
+    const RESPCONV = (() => {
+      const filtrar = (t) => {
+        var s = String(t || '')
+        s = s.replace(/\S*@\S*/g, '[removido]')
+        s = s.replace(/\S+\s*["“”'‘’][^"“”'‘’]{1,80}["“”'‘’]/g, '[removido]')
+        s = s.replace(/[+(]?[0-9][0-9\s().+\-]*[0-9]\)?/g, (m) =>
+          m.replace(/[^0-9]/g, '').length >= 8 ? '[removido]' : m,
+        )
+        return s.replace(/\s+/g, ' ').trim().slice(0, 200)
+      }
+      const codigos = (t) => {
+        const out = []
+        const m = String(t || '').match(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g) || []
+        for (const c of m) if (out.indexOf(c) < 0 && out.length < 8) out.push(c.slice(0, 60))
+        return out
+      }
+      const limpaId = (t) =>
+        String(t || '')
+          .replace(/[^A-Za-z0-9_\-]/g, '')
+          .slice(0, 40)
+      const meta = (status, corpo) => {
+        var recebidos = 0
+        var trace = ''
+        var code = ''
+        var msg = ''
+        try {
+          const j = JSON.parse(String(corpo || ''))
+          recebidos = Number(j.events_received || 0) || 0
+          trace = limpaId(j.fbtrace_id || (j.error && j.error.fbtrace_id) || '')
+          if (j.error) {
+            code =
+              String(j.error.code || '') +
+              (j.error.error_subcode ? '/' + String(j.error.error_subcode) : '')
+            msg = filtrar(j.error.error_user_msg || j.error.message || j.error.title || '')
+          }
+        } catch (eJ) {
+          msg = filtrar(corpo)
+        }
+        code = code.replace(/[^0-9\/]/g, '').slice(0, 20)
+        const partes = ['HTTP ' + Number(status || 0), 'events_received=' + recebidos]
+        if (trace !== '') partes.push('fbtrace_id=' + trace)
+        if (code !== '') partes.push('erro=' + code)
+        if (msg !== '') partes.push('msg: ' + msg)
+        return { recebidos: recebidos, resposta: partes.join(' · ').slice(0, 400) }
+      }
+      const google = (estado, resposta, erro) => {
+        const cs = codigos(String(resposta || '') + ' ' + String(erro || ''))
+        const est = String(estado || '')
+          .toLowerCase()
+          .replace(/[^a-z_]/g, '')
+          .slice(0, 20)
+        return {
+          codigos: cs,
+          resposta: ('estado=' + est + (cs.length > 0 ? ' · códigos: ' + cs.join(',') : '')).slice(
+            0,
+            400,
+          ),
+        }
+      }
+      return { filtrar: filtrar, codigos: codigos, meta: meta, google: google }
+    })()
+    // ===== fim do bloco RESPCONV =====
 
     // ---------- o que está pendente ----------
     var pendentes = []
@@ -180,6 +245,7 @@ cronAdd('wa_conversao_meta', '*/5 * * * *', () => {
         try {
           conv.set('tentativas', tentativas + 1)
           conv.set('ultimo_erro', 'transporte: ' + String(e5).slice(0, 120))
+          conv.set('resposta_meta', 'sem resposta da Meta (transporte)')
           app.save(conv)
         } catch (e6) {}
         continue
@@ -207,6 +273,18 @@ cronAdd('wa_conversao_meta', '*/5 * * * *', () => {
       } catch (e7) {
         errMsg = resp.slice(0, 200)
       }
+      // SPEC-4-006 (RN-4-16): o texto de erro gravado passa pelo filtro de
+      // dado pessoal; a resposta resumida da Meta fica em resposta_meta e
+      // meta_events_received. Só muda o que é GRAVADO depois da resposta.
+      var respMeta = { recebidos: recebidos, resposta: 'HTTP ' + status }
+      try {
+        errMsg = RESPCONV.filtrar(errMsg)
+        respMeta = RESPCONV.meta(status, resp)
+      } catch (eRF) {}
+      try {
+        conv.set('meta_events_received', respMeta.recebidos)
+        conv.set('resposta_meta', respMeta.resposta)
+      } catch (eRM) {}
 
       try {
         if (status === 200 && (recebidos >= 1 || baseUrl.indexOf('/fixtures/') >= 0)) {
@@ -215,6 +293,7 @@ cronAdd('wa_conversao_meta', '*/5 * * * *', () => {
           conv.set('ultimo_erro', '')
           conv.set('meta_event_id', eventId)
           app.save(conv)
+          console.log('wa_conversao_meta: aceita conv=' + conv.id + ' events_received=' + recebidos)
         } else if (status === 429) {
           // limite de requisições: volta para a fila
           conv.set('estado', 'pending')
