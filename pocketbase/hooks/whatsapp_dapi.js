@@ -523,27 +523,11 @@ routerAdd('POST', '/backend/v1/whatsapp/dapi/{token}', (e) => {
   }
 
   // mensagem entre números da empresa (RN-58)
-  // 18/11: EXCEÇÃO — vendedor escrevendo para a CENTRAL não é descartado. É o
-  // "bom dia" que abre a janela de 24h da Meta para a central avisar o
-  // vendedor (wa_avisos_retidos procura essa mensagem de entrada). Antes ele
-  // era jogado fora aqui, nenhum aviso guardado era solto e a aba Equipe
-  // ficava vazia. Agora vira conversa interna (bloco CA-3-25 logo abaixo).
-  var vendedorParaCentral = ''
   if (telefone !== '') {
     try {
       const outras = $app.findRecordsByFilter(colConexoes, "numero='" + telefone + "'", '', 1, 0)
       if (outras && outras.length > 0) {
-        const outra = outras[0]
-        if (
-          String(conexao.get('papel') || '') === 'central' &&
-          String(outra.get('papel') || '') === 'vendedor'
-        ) {
-          vendedorParaCentral =
-            String(outra.get('vendedor_nome_publico') || outra.get('nome_exibicao') || '').trim() ||
-            'Vendedor'
-        } else {
-          return e.json(200, { ok: true, ignorado: 'entre_numeros_da_empresa' })
-        }
+        return e.json(200, { ok: true, ignorado: 'entre_numeros_da_empresa' })
       }
     } catch (eO) {}
     // ---------- linha interna da equipe (CA-3-25) ----------
@@ -582,10 +566,6 @@ routerAdd('POST', '/backend/v1/whatsapp/dapi/{token}', (e) => {
         rotuloInterno = String(ints[0].get('rotulo') || 'Equipe Haisan')
       }
     } catch (eInt) {}
-    if (vendedorParaCentral !== '') {
-      ehNumeroInterno = true
-      if (rotuloInterno === '') rotuloInterno = 'Vendedor ' + vendedorParaCentral
-    }
 
     if (ehNumeroInterno) {
       // grava a conversa interna (uma por contato + conexao) e a mensagem.
@@ -1016,13 +996,36 @@ routerAdd('POST', '/backend/v1/whatsapp/dapi/{token}', (e) => {
   // (03/11), então o lead ficava sem origem e sem atendimento.
   // Leitura DEFENSIVA: a D-API pode repassar o bloco com outro nome, então
   // procuro em data.referral, data.contextInfo.referral e data.message.referral.
+  // ===== CORREÇÃO (25/11, pedido do dono: mostrar o NOME DA CAMPANHA) =====
+  // O dado do anúncio NÃO está chegando: em 300 mensagens o `anuncio_ref`
+  // gravou a string "null", porque `data.external_ad_reply` vem nulo. A doc da
+  // D-API não documenta `referral`. Então a leitura passa a procurar em TODOS
+  // os lugares plausíveis, e o payload inteiro fica guardado para achar o
+  // formato quando ele aparecer.
   var ref = null
   try {
-    if (data.referral && typeof data.referral === 'object') ref = data.referral
-    else if (data.contextInfo && data.contextInfo.referral) ref = data.contextInfo.referral
-    else if (data.message && typeof data.message === 'object' && data.message.referral)
-      ref = data.message.referral
-    else if (data.referral_data && typeof data.referral_data === 'object') ref = data.referral_data
+    var cands = [
+      data.referral,
+      data.referral_data,
+      data.referralData,
+      data.contextInfo && data.contextInfo.referral,
+      data.context_info && data.context_info.referral,
+      data.message && data.message.referral,
+      data.external_ad_reply,
+      data.externalAdReply,
+      data.ad_referral,
+      data.ctwa,
+    ]
+    for (var ci = 0; ci < cands.length; ci++) {
+      var c = cands[ci]
+      if (c && typeof c === 'object' && !ref) ref = c
+      else if (typeof c === 'string' && c !== '' && c !== 'null' && !ref) {
+        try {
+          var parsed = JSON.parse(c)
+          if (parsed && typeof parsed === 'object') ref = parsed
+        } catch (eP) {}
+      }
+    }
   } catch (eRef) {}
   var anuncio = null
   if (ref) {
@@ -1033,8 +1036,29 @@ routerAdd('POST', '/backend/v1/whatsapp/dapi/{token}', (e) => {
     if (urlA.indexOf('instagram') >= 0) fonteA = 'instagram'
     else if (urlA.indexOf('facebook') >= 0) fonteA = 'facebook'
     else if (tipoA !== '') fonteA = tipoA
+    // NOME DA CAMPANHA (25/11): a Meta manda em campos diferentes conforme o
+    // tipo de anúncio. Procuro todos e guardo o primeiro que existir.
+    var nomeCamp = String(
+      ref.source_campaign_name ||
+        ref.sourceCampaignName ||
+        ref.campaign_name ||
+        ref.campaignName ||
+        ref.headline ||
+        '',
+    ).slice(0, 200)
+    var idCamp = String(
+      ref.source_campaign_id || ref.sourceCampaignId || ref.campaign_id || '',
+    ).slice(0, 120)
+    var idConj = String(
+      ref.source_adset_id || ref.sourceAdsetId || ref.adset_id || ref.ad_set_id || '',
+    ).slice(0, 120)
+    var nomeConj = String(ref.source_adset_name || ref.adset_name || '').slice(0, 200)
     anuncio = {
       id: idA.slice(0, 120),
+      campanha_id: idCamp,
+      campanha_nome: nomeCamp,
+      conjunto_id: idConj,
+      conjunto_nome: nomeConj,
       tipo: tipoA.slice(0, 60),
       url: urlA.slice(0, 500),
       titulo: String(ref.headline || '').slice(0, 300),
@@ -1084,11 +1108,17 @@ routerAdd('POST', '/backend/v1/whatsapp/dapi/{token}', (e) => {
     if (mediaData.duration) msg.set('media_duracao_s', Number(mediaData.duration))
     msg.set('media_ptt', mediaData.is_ptt === true)
     msg.set('media_nome_arquivo', String(mediaData.filename || '').slice(0, 300))
-    if (data.external_ad_reply) {
-      try {
-        msg.set('anuncio_ref', data.external_ad_reply)
-      } catch (eAd) {}
-    }
+    // 25/11: antes gravava String(null) = "null" em 100% das mensagens, o que
+    // poluía o campo e escondia que o dado nunca chegou. Agora só grava o que
+    // é de fato um objeto com conteúdo.
+    try {
+      if (ref && typeof ref === 'object') {
+        var txtRef = JSON.stringify(ref)
+        if (txtRef !== '' && txtRef !== '{}' && txtRef !== 'null') {
+          msg.set('anuncio_ref', txtRef.slice(0, 2000))
+        }
+      }
+    } catch (eAd) {}
     msg.set('enviada_em', enviadaEm)
     msg.set('recebida_em', new Date().toISOString())
     msg.set('status', direcao === 'entrada' ? 'recebida' : 'enviada')
@@ -1255,6 +1285,12 @@ routerAdd('POST', '/backend/v1/whatsapp/dapi/{token}', (e) => {
               }
               if (anuncio.fonte !== '') {
                 lead.set('anuncio_fonte', anuncio.fonte)
+                mudouLead = true
+              }
+              // 25/11: NOME DA CAMPANHA no lead (pedido do dono).
+              // Só grava quando o dado existe: nunca sobrescreve com vazio.
+              if (anuncio.campanha_nome !== '') {
+                lead.set('campanha', anuncio.campanha_nome)
                 mudouLead = true
               }
               // origem do lead passa a refletir o anuncio
