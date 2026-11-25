@@ -77,6 +77,9 @@ routerAdd(
     var temRead = false
     var contas = []
     var temTudo = false
+    // SPEC-4-003 (RN-4-11a): resumo/justificativa da IA saem da conversa do
+    // cliente; quem não tem read_conversas (ex.: agência) recebe vazio
+    var temConvLista = false
     // CA-3-88: empresa ativa. `X-Empresa` pedindo empresa sem grant -> 403.
     // Sem o header, usa a empresa do grant (ou a Haisan quando o grant é '*')
     var empresaAtiva = ''
@@ -97,6 +100,7 @@ routerAdd(
           acts = raw || []
         }
       } catch (e2) {}
+      if (acts.indexOf('read_conversas') >= 0) temConvLista = true
       if (acts.indexOf('read_leads') < 0) continue
       temRead = true
       // empresa do grant (campo criado na mig 0168)
@@ -121,6 +125,11 @@ routerAdd(
       if (sa.indexOf('*') >= 0) temTudo = true
       for (const c of sa) if (c !== '*' && contas.indexOf(String(c)) < 0) contas.push(String(c))
     }
+    // SPEC-4-001 (23/11): declarada UMA vez, antes do primeiro uso, e com `let`
+    // (antes era `const` declarada 60 linhas abaixo e o vendedor caía com
+    // "Assignment to constant variable"). Regra de quem vê o quê: ver abaixo.
+    // 25/11: tinha voltado a quebrar numa edição feita a partir de cópia antiga.
+    let veEmpresaInteira = empresasDoGrant.length > 0
     // ===== CORREÇÃO (19/11) =====
     // VENDEDOR continua vendo SÓ o que é dele. Eu tinha usado "tem empresa
     // no grant" como sinal de "vê a empresa inteira" — mas os vendedores
@@ -136,7 +145,11 @@ routerAdd(
         0,
       )
       ehVendedorDeVerdade = !!(cxV && cxV.length > 0)
-    } catch (eCxV) {}
+    } catch (eCxV) {
+      // SPEC-4-001: falha fechada — erro ao ler as conexões trata como
+      // vendedor (só a própria carteira), nunca libera a empresa inteira
+      ehVendedorDeVerdade = true
+    }
     if (ehVendedorDeVerdade) veEmpresaInteira = false
     if (!temRead) {
       return e.json(403, { ok: false, erro: 'sem permissão para ver leads (read_leads)' })
@@ -164,7 +177,9 @@ routerAdd(
 
     const colL = $app.findCollectionByNameOrId('crm_leads')
     // fixture separado: usuários reais não veem fixture e vice-versa
-    const ehFixture = String(e.auth.email || '').indexOf('.fixture.') >= 0
+    // SPEC-4-001 (23/11): `e.auth.email` no JSVM é o método, não o texto — a
+    // conta fixture nunca era reconhecida. getString lê o e-mail de verdade.
+    const ehFixture = String(e.auth.getString('email') || '').indexOf('.fixture.') >= 0
     // teto alto: a base da agência trouxe 1.518 leads (28/10). O teto antigo
     // de 500 fazia a tela mostrar só um terço da base.
     // sort VAZIO: findRecordsByFilter com sort lança 400 no JSVM (lição 22/10)
@@ -218,7 +233,7 @@ routerAdd(
     //
     // Ver não é poder alterar: `write_leads`/`manage_leads` continuam exigidos
     // para gravar, e a agência não os tem.
-    const veEmpresaInteira = empresasDoGrant.length > 0
+    // (SPEC-4-001: `veEmpresaInteira` agora é declarada antes do bloco de 19/11)
     const itens = []
     for (const l of registros) {
       if (!temTudo && !veEmpresaInteira) {
@@ -301,8 +316,8 @@ routerAdd(
         ia_humor: l.get('ia_humor'),
         // IA do lead (CA-3-23): a tela precisa do resumo e da justificativa
         // para o vendedor decidir sem abrir a conversa inteira
-        ia_resumo: l.get('ia_resumo'),
-        ia_justificativa: l.get('ia_justificativa'),
+        ia_resumo: temConvLista ? l.get('ia_resumo') : '',
+        ia_justificativa: temConvLista ? l.get('ia_justificativa') : '',
         ia_humor_score: l.get('ia_humor_score'),
         ia_calculado_em: l.get('ia_calculado_em'),
       })
@@ -500,6 +515,54 @@ routerAdd(
   '/backend/v1/crm/leads/{id}',
   (e) => {
     if (!e.auth) return e.json(401, { ok: false, erro: 'autenticação obrigatória' })
+    // SPEC-4-003 (RN-4-07, 23/11): rota que GRAVA exige ação de gravação (antes bastava login ou leitura)
+    var podeGravarS43 = false
+    try {
+      const hojeS43 = new Date().toISOString().slice(0, 10)
+      const lerS43 = (r) => {
+        try {
+          return Array.isArray(r) && r.length > 0 && typeof r[0] === 'number'
+            ? JSON.parse(String.fromCharCode.apply(null, r))
+            : typeof r === 'string'
+              ? JSON.parse(r)
+              : r || []
+        } catch (x) {
+          return []
+        }
+      }
+      for (const gS43 of $app.findRecordsByFilter(
+        'access_grants',
+        "user_id='" + e.auth.id + "' && revoked_at=''",
+        '',
+        60,
+        0,
+      )) {
+        const deS43 = String(gS43.get('valid_from') || ''),
+          ateS43 = String(gS43.get('valid_until') || '')
+        if (
+          (deS43 !== '' && deS43.slice(0, 10) > hojeS43) ||
+          (ateS43 !== '' && ateS43.slice(0, 10) < hojeS43)
+        )
+          continue
+        const aS43 = lerS43(gS43.get('actions')),
+          scS43 = lerS43(gS43.get('scope_accounts')),
+          papelS43 = String(gS43.get('role') || '')
+        if (
+          papelS43 === 'management' ||
+          papelS43 === 'gestao' ||
+          (Array.isArray(scS43) && scS43.indexOf('*') >= 0)
+        )
+          podeGravarS43 = true
+        if (
+          Array.isArray(aS43) &&
+          ['write_leads', 'manage_leads'].some((x) => aS43.indexOf(x) >= 0)
+        )
+          podeGravarS43 = true
+      }
+    } catch (eS43) {}
+    if (!podeGravarS43)
+      return e.json(403, { ok: false, erro: 'sem permissão para alterar (write_leads)' })
+
     // ---------- empresa ativa (CA-3-88) ----------
     var empresaAtiva = ''
     try {
@@ -973,6 +1036,54 @@ routerAdd(
   '/backend/v1/crm/leads/{id}/conversao',
   (e) => {
     if (!e.auth) return e.json(401, { ok: false, erro: 'autenticação obrigatória' })
+    // SPEC-4-003 (RN-4-07, 23/11): rota que GRAVA exige ação de gravação (antes bastava login ou leitura)
+    var podeGravarS43 = false
+    try {
+      const hojeS43 = new Date().toISOString().slice(0, 10)
+      const lerS43 = (r) => {
+        try {
+          return Array.isArray(r) && r.length > 0 && typeof r[0] === 'number'
+            ? JSON.parse(String.fromCharCode.apply(null, r))
+            : typeof r === 'string'
+              ? JSON.parse(r)
+              : r || []
+        } catch (x) {
+          return []
+        }
+      }
+      for (const gS43 of $app.findRecordsByFilter(
+        'access_grants',
+        "user_id='" + e.auth.id + "' && revoked_at=''",
+        '',
+        60,
+        0,
+      )) {
+        const deS43 = String(gS43.get('valid_from') || ''),
+          ateS43 = String(gS43.get('valid_until') || '')
+        if (
+          (deS43 !== '' && deS43.slice(0, 10) > hojeS43) ||
+          (ateS43 !== '' && ateS43.slice(0, 10) < hojeS43)
+        )
+          continue
+        const aS43 = lerS43(gS43.get('actions')),
+          scS43 = lerS43(gS43.get('scope_accounts')),
+          papelS43 = String(gS43.get('role') || '')
+        if (
+          papelS43 === 'management' ||
+          papelS43 === 'gestao' ||
+          (Array.isArray(scS43) && scS43.indexOf('*') >= 0)
+        )
+          podeGravarS43 = true
+        if (
+          Array.isArray(aS43) &&
+          ['write_leads', 'manage_leads'].some((x) => aS43.indexOf(x) >= 0)
+        )
+          podeGravarS43 = true
+      }
+    } catch (eS43) {}
+    if (!podeGravarS43)
+      return e.json(403, { ok: false, erro: 'sem permissão para alterar (write_leads)' })
+
     // ---------- empresa ativa (CA-3-88) ----------
     var empresaAtiva = ''
     try {
@@ -1830,6 +1941,51 @@ routerAdd(
   '/backend/v1/crm/conversoes/{id}/marcar-enviado',
   (e) => {
     if (!e.auth) return e.json(401, { ok: false, erro: 'autenticação obrigatória' })
+    // SPEC-4-003 (RN-4-07, 23/11): rota que GRAVA exige ação de gravação (antes bastava login ou leitura)
+    var podeGravarS43 = false
+    try {
+      const hojeS43 = new Date().toISOString().slice(0, 10)
+      const lerS43 = (r) => {
+        try {
+          return Array.isArray(r) && r.length > 0 && typeof r[0] === 'number'
+            ? JSON.parse(String.fromCharCode.apply(null, r))
+            : typeof r === 'string'
+              ? JSON.parse(r)
+              : r || []
+        } catch (x) {
+          return []
+        }
+      }
+      for (const gS43 of $app.findRecordsByFilter(
+        'access_grants',
+        "user_id='" + e.auth.id + "' && revoked_at=''",
+        '',
+        60,
+        0,
+      )) {
+        const deS43 = String(gS43.get('valid_from') || ''),
+          ateS43 = String(gS43.get('valid_until') || '')
+        if (
+          (deS43 !== '' && deS43.slice(0, 10) > hojeS43) ||
+          (ateS43 !== '' && ateS43.slice(0, 10) < hojeS43)
+        )
+          continue
+        const aS43 = lerS43(gS43.get('actions')),
+          scS43 = lerS43(gS43.get('scope_accounts')),
+          papelS43 = String(gS43.get('role') || '')
+        if (
+          papelS43 === 'management' ||
+          papelS43 === 'gestao' ||
+          (Array.isArray(scS43) && scS43.indexOf('*') >= 0)
+        )
+          podeGravarS43 = true
+        if (Array.isArray(aS43) && ['manage_leads'].some((x) => aS43.indexOf(x) >= 0))
+          podeGravarS43 = true
+      }
+    } catch (eS43) {}
+    if (!podeGravarS43)
+      return e.json(403, { ok: false, erro: 'sem permissão para alterar (manage_leads)' })
+
     // ---------- empresa ativa (CA-3-88) ----------
     var empresaAtiva = ''
     try {
@@ -1957,7 +2113,9 @@ routerAdd(
       }
     } catch (eEmpX) {}
 
-    const ehFixture = String(e.auth.email || '').indexOf('.fixture.') >= 0
+    // SPEC-4-006: `e.auth.email` é o método do registro (nunca tinha
+    // '.fixture.'); o e-mail em texto vem de getString.
+    const ehFixture = String(e.auth.getString('email') || '').indexOf('.fixture.') >= 0
 
     // ESCOPO (30/10): este resumo é o "Na fila · R$ X" da tela do CRM e
     // somava as conversões de TODO MUNDO — o vendedor via a venda da
@@ -1992,6 +2150,10 @@ routerAdd(
         } catch (e3r) {}
         if (!Array.isArray(sa)) sa = []
         if (sa.indexOf('*') >= 0) temTudoRes = true
+        // SPEC-4-006: a gestão do elenco de teste (empresa TESTE, só
+        // fixture=true) vê o painel inteiro das conversões de teste
+        const papelRes = String(g.get('role') || '')
+        if (ehFixture && (papelRes === 'management' || papelRes === 'gestao')) temTudoRes = true
         for (const c of sa)
           if (c !== '*' && contasRes.indexOf(String(c)) < 0) contasRes.push(String(c))
       }
@@ -2002,9 +2164,10 @@ routerAdd(
       colConv,
       'fixture=' + (ehFixture ? 'true' : 'false'),
       '',
-      500,
+      5000,
       0,
     )
+    const visiveis = []
     var pendentes = 0
     var enviadas = 0
     var erros = 0
@@ -2031,6 +2194,7 @@ routerAdd(
         }
         if (!ehMinha) continue
       }
+      visiveis.push(c)
       const est = String(c.get('estado') || 'pending')
       const v = Number(c.get('valor') || 0)
       if (est === 'pending') {
@@ -2043,6 +2207,80 @@ routerAdd(
         erros++
       }
     }
+    // ---------- SPEC-4-006: painel por plataforma (CA-4-24, CA-4-33) ----------
+    // Meta (estado): aceita = sent (200 com events_received>=1); com erro =
+    // erro tentado; não enviável = erro sem envio (mais de 7 dias, lead
+    // apagado); pendente = o resto. Google (estado_google, confirmado pelo
+    // Maestro): aceita = enviado; com erro = erro; cancelada; pendente = o
+    // resto (sem_identificador = pendente sem gclid e sem hash do telefone).
+    // enviadas = aceitas + com erro. Nos últimos 30 dias e no total.
+    const limite30 = new Date(new Date().getTime() - 30 * 86400000).toISOString().replace('T', ' ')
+    const zerado = () => ({
+      enviadas: 0,
+      aceitas: 0,
+      com_erro: 0,
+      pendentes: 0,
+      nao_enviaveis: 0,
+      canceladas: 0,
+      sem_identificador: 0,
+      events_received: 0,
+    })
+    const painel = {
+      meta: { total: zerado(), d30: zerado() },
+      google: { total: zerado(), d30: zerado() },
+    }
+    var tokenMetaRecusado = false
+    for (const c of visiveis) {
+      const no30 = String(c.get('created') || '') >= limite30
+      const estM = String(c.get('estado') || '').toLowerCase()
+      const errM = String(c.get('ultimo_erro') || '')
+      var kM = 'pendentes'
+      if (estM === 'sent' || estM === 'enviado') kM = 'aceitas'
+      else if (estM === 'erro' || estM === 'error') {
+        kM = /mais de 7 dias|lead não existe/.test(errM) ? 'nao_enviaveis' : 'com_erro'
+        if (kM === 'com_erro' && /^(401|403)\b|token|\[code 190/.test(errM) && no30)
+          tokenMetaRecusado = true
+      }
+      const estG = String(c.get('estado_google') || '').toLowerCase()
+      var kG = 'pendentes'
+      if (estG === 'enviado' || estG === 'sent') kG = 'aceitas'
+      else if (estG === 'erro') kG = 'com_erro'
+      else if (estG === 'cancelado') kG = 'canceladas'
+      const semId =
+        kG === 'pendentes' &&
+        String(c.get('gclid') || '') === '' &&
+        String(c.get('ph_google_sha256') || '') === ''
+      const recebidos = Number(c.get('meta_events_received') || 0) || 0
+      for (const faixa of no30 ? ['total', 'd30'] : ['total']) {
+        painel.meta[faixa][kM]++
+        if (kM === 'aceitas' || kM === 'com_erro') painel.meta[faixa].enviadas++
+        painel.meta[faixa].events_received += recebidos
+        painel.google[faixa][kG]++
+        if (kG === 'aceitas' || kG === 'com_erro') painel.google[faixa].enviadas++
+        if (semId) painel.google[faixa].sem_identificador++
+      }
+    }
+    const pendenciasHaisan = []
+    if (tokenMetaRecusado)
+      pendenciasHaisan.push({
+        codigo: 'META_TOKEN',
+        plataforma: 'meta',
+        texto:
+          'Meta recusou o token nos últimos 30 dias — a Haisan troca o token e reenvia as vendas com erro',
+      })
+    if (painel.meta.total.aceitas === 0)
+      pendenciasHaisan.push({
+        codigo: 'CL-028',
+        plataforma: 'meta',
+        texto:
+          'Meta: nenhuma venda aceita ainda — conferir o pixel ligado à conta do WhatsApp Business (CL-028)',
+      })
+    if (painel.google.total.aceitas === 0)
+      pendenciasHaisan.push({
+        codigo: 'CL-027',
+        plataforma: 'google',
+        texto: 'Google: falta a ação de conversão (CL-027)',
+      })
     return e.json(200, {
       ok: true,
       pendentes: pendentes,
@@ -2050,6 +2288,16 @@ routerAdd(
       erros: erros,
       valor_pendente: Math.round(valorPendente * 100) / 100,
       valor_enviado: Math.round(valorEnviado * 100) / 100,
+      plataformas: painel,
+      pendencias_haisan: pendenciasHaisan,
+      // CA-4-33: sem o critério escrito pela Haisan (CL-004) não há evento de
+      // lead qualificado; só a venda vai para a Meta e o Google
+      evento_enviado: 'venda',
+      criterio_lead_qualificado: {
+        definido: false,
+        aviso: 'critério de lead qualificado pendente (CL-004)',
+      },
+      gerado_em: new Date().toISOString(),
     })
   },
   $apis.requireAuth(),
