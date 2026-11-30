@@ -505,6 +505,37 @@ cronAdd('prova_3011', '* * * * *', () => {
 
   // ---------- UTM: prepara 4 leads fixture na TESTE (conferência na fase B) ----------
   const ids = {}
+  // sobra de rodada anterior (a 1ª rodada parou na mensagem): apaga antes
+  try {
+    for (const l of $app.findRecordsByFilter(
+      'crm_leads',
+      "fixture=true && nome~'FIXTURE prova UTM'",
+      '',
+      20,
+      0,
+    )) {
+      for (const m of $app.findRecordsByFilter(
+        'whatsapp_mensagens',
+        "lead='" + l.id + "' && fixture=true",
+        '',
+        20,
+        0,
+      ))
+        $app.delete(m)
+      for (const ev of $app.findRecordsByFilter(
+        'crm_lead_events',
+        "lead_id='" + l.id + "'",
+        '',
+        50,
+        0,
+      ))
+        $app.delete(ev)
+      $app.delete(l)
+      console.log('prova_3011: sobra apagada ' + l.id)
+    }
+  } catch (eSobra) {
+    console.log('prova_3011: FALHA limpeza de sobra — ' + String(eSobra).slice(0, 140))
+  }
   try {
     const colL = $app.findCollectionByNameOrId('crm_leads')
     const colM = $app.findCollectionByNameOrId('whatsapp_mensagens')
@@ -551,6 +582,7 @@ cronAdd('prova_3011', '* * * * *', () => {
       m.set('tipo', 'text')
       m.set('texto', c[3])
       m.set('enviada_em', agora)
+      m.set('wa_message_id', 'FIXTURE-UTM-' + c[0] + '-' + String(Date.now()))
       m.set('fixture', true)
       m.set('empresa', teste.id)
       $app.save(m)
