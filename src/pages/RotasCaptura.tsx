@@ -329,7 +329,7 @@ export default function RotasCaptura() {
                     ?utm_source=google&amp;utm_medium=cpc&amp;utm_campaign=nome-da-campanha
                   </code>
                   ). A cada 10 minutos o sistema lê essas mensagens e grava no lead a origem e a
-                  campanha (aparece em Leads, na coluna de origem, e conta aqui em &quot;com
+                  campanha (aparece no CRM, ao lado da origem do cliente, e conta aqui em &quot;com
                   campanha&quot;). Origem que já veio do anúncio da Meta, da carteira ou de
                   importação não é trocada.
                 </p>
