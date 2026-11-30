@@ -54,6 +54,104 @@ const ROTULO_MOTIVO: Record<string, string> = {
   vendedor_suspenso: 'Vendedor saiu da empresa',
 }
 
+/**
+ * 30/11 (pedido da Haisan): clientes que o vendedor não atendeu no prazo,
+ * depois de dois avisos — a gestão foi avisada (Administração > "Aviso quando o
+ * vendedor não atende"). Fica aqui porque o WhatsApp da gestão pode estar sem a
+ * janela de 24 h. Não mexe na carteira: só mostra e deixa marcar "Resolvido".
+ */
+type SemAtendimento = {
+  id: string
+  lead: string
+  cliente_nome: string
+  cliente_telefone: string
+  vendedor_nome: string
+  inicio: string
+  gestao_em: string
+  gestao_estado: string
+}
+
+function horaBR(iso: string): string {
+  const d = new Date(String(iso || '').replace(' ', 'T'))
+  if (isNaN(d.getTime())) return ''
+  const b = new Date(d.getTime() - 3 * 3600000)
+  return (
+    String(b.getUTCDate()).padStart(2, '0') +
+    '/' +
+    String(b.getUTCMonth() + 1).padStart(2, '0') +
+    ' ' +
+    String(b.getUTCHours()).padStart(2, '0') +
+    ':' +
+    String(b.getUTCMinutes()).padStart(2, '0')
+  )
+}
+
+function SemAtendimentoNoPrazo() {
+  const { podeAcao } = usePode()
+  const [itensS, setItensS] = useState<SemAtendimento[] | null>(null)
+  const [resolvendo, setResolvendo] = useState('')
+  const lerS = useCallback(async () => {
+    try {
+      const r = (await pb.send('/backend/v1/gestao/sem-atendimento', { method: 'GET' })) as {
+        itens?: SemAtendimento[]
+      }
+      setItensS(Array.isArray(r.itens) ? r.itens : [])
+    } catch {
+      setItensS(null)
+    }
+  }, [])
+  useEffect(() => {
+    void lerS()
+  }, [lerS])
+  if (!itensS || itensS.length === 0) return null
+  return (
+    <div className="space-y-2 rounded-cartao border border-amber-300 bg-amber-50/60 p-3">
+      <p className="text-sm font-semibold">Sem atendimento no prazo ({itensS.length})</p>
+      <p className="text-xs text-muted-foreground">
+        O vendedor recebeu dois avisos e o cliente continua sem resposta. Chame o vendedor ou passe
+        o cliente pelo CRM; depois marque como resolvido.
+      </p>
+      <div className="divide-y rounded-md border bg-card">
+        {itensS.map((s) => (
+          <div key={s.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
+            <span className="min-w-0 flex-1">
+              <span className="font-medium">{s.cliente_nome || 'Cliente'}</span>
+              <span className="text-muted-foreground">
+                {s.cliente_telefone ? ' · ' + s.cliente_telefone : ''} · com{' '}
+                {s.vendedor_nome || 'vendedor'} desde {horaBR(s.inicio)}
+              </span>
+            </span>
+            <Badge variant="outline" className="text-xs">
+              gestão avisada {horaBR(s.gestao_em)}
+            </Badge>
+            {podeAcao('manage_leads', 'manage_atendimento', 'manage_access') && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={resolvendo === s.id}
+                onClick={async () => {
+                  setResolvendo(s.id)
+                  try {
+                    await pb.send('/backend/v1/gestao/sem-atendimento/' + s.id + '/resolver', {
+                      method: 'POST',
+                    })
+                  } catch {
+                    /* a lista abaixo mostra o estado real */
+                  }
+                  setResolvendo('')
+                  await lerS()
+                }}
+              >
+                Resolvido
+              </Button>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export default function PrecisaAcao() {
   // SPEC-4-003: botões de gravar só com a ação de gravação na sessão
   const { podeAcao } = usePode()
@@ -147,6 +245,8 @@ export default function PrecisaAcao() {
         titulo="Carteira de quem saiu"
         subtitulo="Só a gestão vê esta tela. Quando alguém é suspenso, os clientes dele ficam aqui sem atendimento até você escolher o novo responsável. Em cada grupo, clique em Passar carteira e escolha a vendedora."
       />
+
+      <SemAtendimentoNoPrazo />
 
       <div className="flex flex-wrap items-center gap-3">
         <div className="rounded-cartao border bg-muted/40 px-4 py-2 text-sm">

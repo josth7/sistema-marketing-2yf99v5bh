@@ -140,6 +140,179 @@ function InterruptorAgencia() {
   )
 }
 
+/**
+ * 30/11 (pedido da Haisan no grupo, 10h23): aviso escalonado quando o vendedor
+ * não atende. Nasce DESLIGADO até a Haisan dizer os minutos. Config por empresa
+ * em `aviso_escalonamento_config` (não grava versão nova da Administração).
+ */
+type ConfigEscalonamento = {
+  ativo: boolean
+  minutos_segundo_alerta: number
+  minutos_gestao: number
+  destinatarios: string[]
+  so_horario: boolean
+  ligado_em: string
+  atualizado_por_nome: string
+  atualizado_em: string
+}
+type PessoaGestao = { id: string; nome: string; tem_numero: boolean }
+
+function AvisoSemAtendimento() {
+  const [cfgE, setCfgE] = useState<ConfigEscalonamento | null>(null)
+  const [pessoasG, setPessoasG] = useState<PessoaGestao[]>([])
+  const [minN, setMinN] = useState('30')
+  const [minM, setMinM] = useState('60')
+  const [destE, setDestE] = useState<string[]>([])
+  const [soHorario, setSoHorario] = useState(true)
+  const [salvandoE, setSalvandoE] = useState(false)
+  const [avisoE, setAvisoE] = useState('')
+
+  const lerE = useCallback(async () => {
+    try {
+      const r = (await pb.send('/backend/v1/admin/escalonamento', { method: 'GET' })) as {
+        config: ConfigEscalonamento
+        pessoas?: PessoaGestao[]
+      }
+      setCfgE(r.config)
+      setPessoasG(Array.isArray(r.pessoas) ? r.pessoas : [])
+      setMinN(String(r.config.minutos_segundo_alerta))
+      setMinM(String(r.config.minutos_gestao))
+      setDestE(Array.isArray(r.config.destinatarios) ? r.config.destinatarios : [])
+      setSoHorario(r.config.so_horario !== false)
+    } catch {
+      setCfgE(null)
+    }
+  }, [])
+
+  useEffect(() => {
+    void lerE()
+  }, [lerE])
+
+  const salvarE = async (ativo: boolean) => {
+    setSalvandoE(true)
+    setAvisoE('')
+    try {
+      await pb.send('/backend/v1/admin/escalonamento', {
+        method: 'POST',
+        body: JSON.stringify({
+          ativo,
+          minutos_segundo_alerta: Number(minN),
+          minutos_gestao: Number(minM),
+          destinatarios: destE,
+          so_horario: soHorario,
+        }),
+        headers: { 'Content-Type': 'application/json' },
+      })
+      setAvisoE(ativo ? 'Salvo. O aviso está LIGADO.' : 'Salvo. O aviso está desligado.')
+      await lerE()
+    } catch (e) {
+      setAvisoE('Não salvei: ' + (e instanceof Error ? e.message : String(e)))
+    } finally {
+      setSalvandoE(false)
+    }
+  }
+
+  // só a gestão recebe a configuração (o servidor devolve 403 para os outros)
+  if (!cfgE) return null
+  return (
+    <div className="space-y-3 rounded-cartao border bg-muted/30 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="text-sm font-semibold">Aviso quando o vendedor não atende</p>
+          <p className="text-xs text-muted-foreground">
+            Depois que o cliente é passado ao vendedor e ninguém da equipe responde: novo aviso ao
+            vendedor e, se continuar sem resposta, aviso à gestão (WhatsApp da central e lista em
+            Precisa de ação). Padrão: desligado.
+          </p>
+        </div>
+        <ChaveEstado
+          ligada={cfgE.ativo}
+          dica="Liga ou desliga o segundo aviso ao vendedor e o aviso à gestão nesta empresa"
+          aoMudar={async (novo) => {
+            await salvarE(novo)
+          }}
+        />
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="space-y-1">
+          <Label htmlFor="esc-n">Segundo aviso ao vendedor depois de (minutos)</Label>
+          <Input
+            id="esc-n"
+            type="number"
+            min={1}
+            max={1440}
+            value={minN}
+            onChange={(ev) => setMinN(ev.target.value)}
+          />
+          <p className="text-xs text-muted-foreground">Contados desde que o cliente foi passado.</p>
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="esc-m">Aviso à gestão depois de mais (minutos)</Label>
+          <Input
+            id="esc-m"
+            type="number"
+            min={1}
+            max={2880}
+            value={minM}
+            onChange={(ev) => setMinM(ev.target.value)}
+          />
+          <p className="text-xs text-muted-foreground">Contados desde o segundo aviso.</p>
+        </div>
+      </div>
+      <div className="space-y-1">
+        <p className="text-sm font-medium">Quem da gestão recebe</p>
+        {pessoasG.length === 0 && (
+          <p className="text-xs text-muted-foreground">Nenhuma pessoa de gestão nesta empresa.</p>
+        )}
+        <div className="flex flex-wrap gap-3">
+          {pessoasG.map((p) => (
+            <label key={p.id} className="flex items-center gap-1.5 text-sm">
+              <input
+                type="checkbox"
+                checked={destE.includes(p.id)}
+                onChange={(ev) =>
+                  setDestE((l) => (ev.target.checked ? [...l, p.id] : l.filter((x) => x !== p.id)))
+                }
+              />
+              {p.nome}
+              {!p.tem_numero && (
+                <span className="text-xs text-muted-foreground">(sem número: só na tela)</span>
+              )}
+            </label>
+          ))}
+        </div>
+      </div>
+      <label className="flex items-center gap-1.5 text-sm">
+        <input
+          type="checkbox"
+          checked={soHorario}
+          onChange={(ev) => setSoHorario(ev.target.checked)}
+        />
+        Só no horário de atendimento (fora dele, o aviso sai na abertura)
+      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={salvandoE}
+          onClick={() => void salvarE(cfgE.ativo)}
+        >
+          {salvandoE ? 'Salvando…' : 'Salvar prazos e pessoas'}
+        </Button>
+        {avisoE && <span className="text-xs text-muted-foreground">{avisoE}</span>}
+      </div>
+      {cfgE.atualizado_por_nome && (
+        <p className="text-xs text-muted-foreground">
+          Última mudança por {cfgE.atualizado_por_nome}
+          {cfgE.ativo && cfgE.ligado_em
+            ? ' · ligado em ' + cfgE.ligado_em.replace('T', ' ').slice(0, 16) + ' (UTC)'
+            : ''}
+        </p>
+      )}
+    </div>
+  )
+}
+
 export default function Admin() {
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
@@ -307,6 +480,8 @@ export default function Admin() {
       />
 
       <InterruptorAgencia />
+
+      <AvisoSemAtendimento />
 
       {aviso && (
         <div className="rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
