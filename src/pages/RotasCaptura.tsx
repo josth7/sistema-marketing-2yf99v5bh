@@ -316,6 +316,24 @@ export default function RotasCaptura() {
                   </li>
                 ))}
               </ul>
+              {/* 30/11: como a campanha do Google chega ao lead */}
+              <div className="mt-3 rounded-md border bg-muted/40 p-3">
+                <p className="font-medium">
+                  Como o sistema descobre a campanha de quem chama no WhatsApp
+                </p>
+                <p className="mt-1 text-muted-foreground">
+                  Anúncio da Meta com botão de WhatsApp já traz a campanha sozinho. Para o Google e
+                  para o site, o botão de WhatsApp precisa levar, na mensagem pronta, o link da
+                  página com as UTMs (por exemplo{' '}
+                  <code className="rounded bg-muted px-1">
+                    ?utm_source=google&amp;utm_medium=cpc&amp;utm_campaign=nome-da-campanha
+                  </code>
+                  ). A cada 10 minutos o sistema lê essas mensagens e grava no lead a origem e a
+                  campanha (aparece em Leads, na coluna de origem, e conta aqui em &quot;com
+                  campanha&quot;). Origem que já veio do anúncio da Meta, da carteira ou de
+                  importação não é trocada.
+                </p>
+              </div>
             </CardContent>
           </Card>
         </div>

@@ -210,6 +210,11 @@ onRecordAfterCreateSuccess((e) => {
       const colU = $app.findCollectionByNameOrId('users')
       const colGr = $app.findCollectionByNameOrId('access_grants')
       const colCxCandidato = $app.findCollectionByNameOrId('whatsapp_conexoes')
+      // 30/11 (regressão I-01, SPEC-5-003): o rodízio só escolhe vendedor com
+      // conexão da MESMA EMPRESA do lead. Antes, um lead da Gol 7 podia cair
+      // num vendedor da Haisan. Conexão sem empresa gravada continua valendo
+      // (não muda nada para a Haisan de hoje).
+      const empLeadR = String(lead.get('empresa') || '').replace(/'/g, '')
       const usuarios = $app.findRecordsByFilter(colU, '', '', 200, 0)
       // ORDEM FIXA (decisão do dono, 09/11): sempre
       // Adriana → Douglas → Elisângela → Fábio, em ciclo.
@@ -282,7 +287,10 @@ onRecordAfterCreateSuccess((e) => {
         // Foram 24 de 109 pedidos para contas erradas. Agora só os 4 reais.
         const cxDoVendedor = $app.findRecordsByFilter(
           colCxCandidato,
-          "vendedor_user='" + u.id + "' && papel='vendedor' && ativo=true",
+          "vendedor_user='" +
+            u.id +
+            "' && papel='vendedor' && ativo=true" +
+            (empLeadR !== '' ? " && (empresa='" + empLeadR + "' || empresa='')" : ''),
           '',
           1,
           0,
@@ -316,7 +324,15 @@ onRecordAfterCreateSuccess((e) => {
           const anteriores = $app.findRecordsByFilter(
             $app.findCollectionByNameOrId('whatsapp_transferencias'),
             "regra='rodizio' && estado='concluida' && vendedor_user!='' && fixture=" +
-              (ehFixture ? 'true' : 'false'),
+              (ehFixture ? 'true' : 'false') +
+              // 30/11: "quem recebeu por último" entre os vendedores DESTA empresa
+              ' && (' +
+              ordem
+                .map(function (idO) {
+                  return "vendedor_user='" + idO + "'"
+                })
+                .join(' || ') +
+              ')',
             '-created',
             1,
             0,
@@ -463,9 +479,13 @@ onRecordAfterCreateSuccess((e) => {
     var conexaoVendedor = null
     try {
       const todas = $app.findRecordsByFilter(colCx, 'ativo=true', '', 50, 0)
+      // 30/11 (I-01): central e número do vendedor da MESMA EMPRESA do lead
+      const empLead4 = String(lead.get('empresa') || '')
       for (const c of todas) {
         const ehCxFixture = String(c.get('fixture')) === 'true'
         if (ehCxFixture !== ehFixture) continue
+        const empCx4 = String(c.get('empresa') || '')
+        if (empLead4 !== '' && empCx4 !== '' && empCx4 !== empLead4) continue
         const papel = String(c.get('papel') || '')
         if (papel === 'central' && !central) central = c
         if (papel === 'vendedor' && String(c.get('vendedor_user') || '') === vendedorId) {

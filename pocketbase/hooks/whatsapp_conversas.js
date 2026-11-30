@@ -553,6 +553,42 @@ routerAdd(
     }
     if (agrupar) itens = juntados
 
+    // 30/11 (pedido da Sabrina, 25/11): ETIQUETAS da linha. Junta as etiquetas
+    // de todas as conversas do cliente (`conversas` da linha). Só da empresa
+    // ativa e do mesmo mundo (teste × real). Se falhar, a lista sai sem
+    // etiquetas — nunca deixa de abrir por causa delas.
+    try {
+      const mapaEt = {}
+      if (empresaAtiva !== '') {
+        const ligs = $app.findRecordsByFilter(
+          'whatsapp_conversa_etiquetas',
+          "empresa='" +
+            empresaAtiva.replace(/'/g, '') +
+            "' && fixture=" +
+            (ehFixture ? 'true' : 'false'),
+          '',
+          20000,
+          0,
+        )
+        for (const lg of ligs) {
+          const cvE = String(lg.get('conversa') || '')
+          if (!mapaEt[cvE]) mapaEt[cvE] = []
+          mapaEt[cvE].push(String(lg.get('etiqueta') || ''))
+        }
+      }
+      for (const itE of itens) {
+        const idsE =
+          Array.isArray(itE.conversas) && itE.conversas.length > 0 ? itE.conversas : [itE.id]
+        const etE = []
+        for (const cidE of idsE) {
+          for (const xE of mapaEt[cidE] || []) {
+            if (xE !== '' && etE.indexOf(xE) < 0) etE.push(xE)
+          }
+        }
+        itE.etiquetas = etE
+      }
+    } catch (eEtq) {}
+
     itens.sort(function (x, y) {
       const ka = String(x.ultima_mensagem_em || '')
       const kb = String(y.ultima_mensagem_em || '')

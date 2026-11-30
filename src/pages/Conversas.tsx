@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Lock, Mic, Paperclip, Sparkles, Square } from 'lucide-react'
+import { Lock, Mic, Paperclip, Sparkles, Square, Tag, X } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import pb from '@/lib/pocketbase/client'
@@ -74,6 +74,39 @@ type Conversa = {
   nao_lida?: boolean
   /** minutos de espera quando não lida (-1 quando não se aplica) */
   espera_min?: number
+  /** 30/11: etiquetas da linha (ids) e as conversas juntadas nela */
+  etiquetas?: string[]
+  conversas?: string[]
+}
+
+/** Etiqueta da conversa (pedido da Sabrina, 25/11): catálogo por empresa. */
+type Etiqueta = { id: string; nome: string; cor: string }
+
+const CORES_ETIQUETA: Record<string, string> = {
+  cinza: 'hsl(30 4% 55%)',
+  verde: 'hsl(var(--marca-1))',
+  amarelo: 'hsl(var(--warn))',
+  vermelho: 'hsl(var(--destructive))',
+  azul: 'hsl(210 55% 45%)',
+  roxo: 'hsl(270 35% 50%)',
+}
+
+function corEtiqueta(cor: string): string {
+  return CORES_ETIQUETA[cor] || CORES_ETIQUETA.cinza
+}
+
+/** Pílula da etiqueta: fundo neutro e um ponto de cor (visual sóbrio). */
+function EtiquetaPilula({ et }: { et: Etiqueta }) {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-1.5 py-0 text-xs text-foreground">
+      <span
+        className="h-1.5 w-1.5 shrink-0 rounded-full"
+        style={{ backgroundColor: corEtiqueta(et.cor) }}
+        aria-hidden="true"
+      />
+      {et.nome}
+    </span>
+  )
 }
 
 type Mensagem = {
@@ -217,6 +250,46 @@ export default function Conversas() {
   const [salvandoNota, setSalvandoNota] = useState(false)
   const [possoEscrever, setPossoEscrever] = useState(false)
 
+  // ---------- etiquetas (pedido da Sabrina, 25/11) ----------
+  // O vendedor coloca e tira etiquetas na conversa e filtra a lista por elas;
+  // a gestão vê e filtra igual. O catálogo é da empresa ativa. Quem decide quem
+  // pode marcar é o servidor (agência e leitor recebem 403).
+  const [etiquetas, setEtiquetas] = useState<Etiqueta[]>([])
+  const [podeMarcar, setPodeMarcar] = useState(false)
+  const [podeGerirEtiquetas, setPodeGerirEtiquetas] = useState(false)
+  const [filtroEtiqueta, setFiltroEtiqueta] = useState('todas')
+  const [painelEtiquetas, setPainelEtiquetas] = useState(false)
+  const [novaEtiqueta, setNovaEtiqueta] = useState('')
+  const [novaCor, setNovaCor] = useState('cinza')
+  const [salvandoEtiqueta, setSalvandoEtiqueta] = useState(false)
+  const [avisoEtiqueta, setAvisoEtiqueta] = useState('')
+
+  const carregarEtiquetas = useCallback(async () => {
+    try {
+      const r = (await pb.send('/backend/v1/whatsapp/etiquetas', { method: 'GET' })) as {
+        itens?: Etiqueta[]
+        pode_marcar?: boolean
+        pode_gerir?: boolean
+      }
+      setEtiquetas(Array.isArray(r.itens) ? r.itens : [])
+      setPodeMarcar(Boolean(r.pode_marcar))
+      setPodeGerirEtiquetas(Boolean(r.pode_gerir))
+    } catch {
+      setEtiquetas([])
+      setPodeMarcar(false)
+      setPodeGerirEtiquetas(false)
+    }
+  }, [])
+  useEffect(() => {
+    void carregarEtiquetas()
+  }, [carregarEtiquetas])
+
+  const etiquetaPorId = useMemo(() => {
+    const m = new Map<string, Etiqueta>()
+    for (const et of etiquetas) m.set(et.id, et)
+    return m
+  }, [etiquetas])
+
   // ---------- botão do robô (04/11; NÃO remover — SPEC do atendimento) ----------
   // Liga e desliga o atendimento automático da central com um clique. Só
   // quem tem manage_atendimento vê o botão; os outros veem só a situação.
@@ -330,6 +403,10 @@ export default function Conversas() {
     if (filtroNumero !== 'todos') lista = lista.filter((c) => c.conexao === filtroNumero)
     // CA-3-70: filtro "Não respondidas"
     if (soNaoLidas) lista = lista.filter((c) => c.nao_lida === true)
+    // 30/11: filtro por etiqueta
+    if (filtroEtiqueta !== 'todas') {
+      lista = lista.filter((c) => (c.etiquetas || []).includes(filtroEtiqueta))
+    }
     const q = busca.trim().toLowerCase()
     if (q !== '') {
       lista = lista.filter(
@@ -340,7 +417,7 @@ export default function Conversas() {
       )
     }
     return lista
-  }, [conversas, filtroNumero, busca, aba, soNaoLidas])
+  }, [conversas, filtroNumero, busca, aba, soNaoLidas, filtroEtiqueta])
 
   // quantas estão esperando (para o número do botão)
   //
@@ -355,6 +432,8 @@ export default function Conversas() {
 
   const abrir = (c: Conversa) => {
     setAberta(c.id)
+    setPainelEtiquetas(false)
+    setAvisoEtiqueta('')
     setMensagens([])
     setObservacoes([])
     setAvisoEnvio('')
@@ -364,6 +443,74 @@ export default function Conversas() {
   }
 
   const convAberta = conversas.find((c) => c.id === aberta) || null
+
+  // coloca ou tira uma etiqueta da linha aberta (todas as conversas do cliente)
+  const alternarEtiqueta = async (c: Conversa, etiquetaId: string, marcar?: boolean) => {
+    const marcada = (c.etiquetas || []).includes(etiquetaId)
+    const vaiMarcar = marcar === undefined ? !marcada : marcar
+    setSalvandoEtiqueta(true)
+    setAvisoEtiqueta('')
+    try {
+      const r = (await pb.send('/backend/v1/whatsapp/conversas/' + c.id + '/etiquetas', {
+        method: 'POST',
+        body: JSON.stringify({
+          etiqueta: etiquetaId,
+          marcar: vaiMarcar,
+          conversas: c.conversas && c.conversas.length > 0 ? c.conversas : [c.id],
+        }),
+        headers: { 'Content-Type': 'application/json' },
+      })) as { etiquetas?: string[] }
+      const novas = Array.isArray(r.etiquetas) ? r.etiquetas : []
+      setConversas((lista) => lista.map((x) => (x.id === c.id ? { ...x, etiquetas: novas } : x)))
+    } catch (e) {
+      setAvisoEtiqueta('Não salvei a etiqueta: ' + (e instanceof Error ? e.message : String(e)))
+    } finally {
+      setSalvandoEtiqueta(false)
+    }
+  }
+
+  // cria a etiqueta no catálogo da empresa e já coloca na conversa aberta
+  const criarEtiqueta = async () => {
+    const nome = novaEtiqueta.trim()
+    if (nome === '' || salvandoEtiqueta) return
+    setSalvandoEtiqueta(true)
+    setAvisoEtiqueta('')
+    try {
+      const r = (await pb.send('/backend/v1/whatsapp/etiquetas', {
+        method: 'POST',
+        body: JSON.stringify({ acao: 'criar', nome, cor: novaCor }),
+        headers: { 'Content-Type': 'application/json' },
+      })) as { id?: string }
+      setNovaEtiqueta('')
+      await carregarEtiquetas()
+      setSalvandoEtiqueta(false)
+      if (r.id && convAberta) await alternarEtiqueta(convAberta, r.id, true)
+    } catch (e) {
+      setAvisoEtiqueta('Não criei a etiqueta: ' + (e instanceof Error ? e.message : String(e)))
+      setSalvandoEtiqueta(false)
+    }
+  }
+
+  // só a gestão: tira a etiqueta do catálogo (some de todas as conversas)
+  const apagarEtiqueta = async (et: Etiqueta) => {
+    if (!window.confirm('Apagar a etiqueta "' + et.nome + '"? Ela sai de todas as conversas.'))
+      return
+    setSalvandoEtiqueta(true)
+    setAvisoEtiqueta('')
+    try {
+      await pb.send('/backend/v1/whatsapp/etiquetas', {
+        method: 'POST',
+        body: JSON.stringify({ acao: 'apagar', id: et.id }),
+        headers: { 'Content-Type': 'application/json' },
+      })
+      if (filtroEtiqueta === et.id) setFiltroEtiqueta('todas')
+      await carregarEtiquetas()
+    } catch (e) {
+      setAvisoEtiqueta('Não apaguei a etiqueta: ' + (e instanceof Error ? e.message : String(e)))
+    } finally {
+      setSalvandoEtiqueta(false)
+    }
+  }
 
   // Ao abrir a conversa ou chegar mensagem nova, mostra a última — rolando só
   // a caixa das mensagens, sem empurrar a página para baixo.
@@ -641,6 +788,34 @@ export default function Conversas() {
             {filtradas.length} conversa(s)
           </span>
         </div>
+        {/* 30/11: filtro por etiqueta (só aparece quando a empresa tem etiquetas) */}
+        {etiquetas.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-xs text-muted-foreground">Etiqueta:</span>
+            {[{ id: 'todas', nome: 'Todas', cor: '' }, ...etiquetas].map((et) => (
+              <button
+                key={et.id}
+                type="button"
+                onClick={() => setFiltroEtiqueta(et.id)}
+                className={
+                  'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-colors ' +
+                  (filtroEtiqueta === et.id
+                    ? 'border-foreground bg-foreground text-background'
+                    : 'border-border bg-card text-muted-foreground hover:text-foreground')
+                }
+              >
+                {et.cor !== '' && (
+                  <span
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: corEtiqueta(et.cor) }}
+                    aria-hidden="true"
+                  />
+                )}
+                {et.nome}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {filtradas.length === 0 && (
@@ -725,6 +900,10 @@ export default function Conversas() {
                         {c.canal}
                       </Badge>
                     )}
+                    {(c.etiquetas || []).map((id) => {
+                      const et = etiquetaPorId.get(id)
+                      return et ? <EtiquetaPilula key={id} et={et} /> : null
+                    })}
                   </span>
                 </span>
               </button>
@@ -776,7 +955,129 @@ export default function Conversas() {
                     IA pausada
                   </Badge>
                 )}
+                {podeMarcar && (
+                  <Button
+                    size="sm"
+                    variant={painelEtiquetas ? 'default' : 'outline'}
+                    onClick={() => setPainelEtiquetas((v) => !v)}
+                    title="Colocar ou tirar etiquetas desta conversa"
+                  >
+                    <Tag aria-hidden="true" />
+                    Etiquetas
+                  </Button>
+                )}
               </div>
+
+              {/* 30/11: etiquetas da conversa. Fechado: mostra as que estão
+                  marcadas. Aberto: clique numa etiqueta para colocar/tirar,
+                  ou crie uma nova. */}
+              {((convAberta.etiquetas || []).some((id) => etiquetaPorId.has(id)) ||
+                painelEtiquetas) && (
+                <div className="space-y-2 border-b px-4 py-2">
+                  {!painelEtiquetas && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(convAberta.etiquetas || []).map((id) => {
+                        const et = etiquetaPorId.get(id)
+                        return et ? <EtiquetaPilula key={id} et={et} /> : null
+                      })}
+                    </div>
+                  )}
+                  {painelEtiquetas && (
+                    <>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {etiquetas.length === 0 && (
+                          <span className="text-xs text-muted-foreground">
+                            Nenhuma etiqueta ainda — crie a primeira abaixo.
+                          </span>
+                        )}
+                        {etiquetas.map((et) => {
+                          const marcada = (convAberta.etiquetas || []).includes(et.id)
+                          return (
+                            <span key={et.id} className="inline-flex items-center">
+                              <button
+                                type="button"
+                                disabled={salvandoEtiqueta}
+                                onClick={() => void alternarEtiqueta(convAberta, et.id)}
+                                aria-pressed={marcada}
+                                className={
+                                  'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-colors disabled:opacity-60 ' +
+                                  (marcada
+                                    ? 'border-foreground bg-foreground text-background'
+                                    : 'border-border bg-card text-muted-foreground hover:text-foreground')
+                                }
+                              >
+                                <span
+                                  className="h-2 w-2 shrink-0 rounded-full"
+                                  style={{ backgroundColor: corEtiqueta(et.cor) }}
+                                  aria-hidden="true"
+                                />
+                                {et.nome}
+                              </button>
+                              {podeGerirEtiquetas && (
+                                <button
+                                  type="button"
+                                  disabled={salvandoEtiqueta}
+                                  onClick={() => void apagarEtiqueta(et)}
+                                  className="ml-0.5 rounded-full p-0.5 text-muted-foreground hover:text-destructive"
+                                  title={'Apagar a etiqueta ' + et.nome}
+                                  aria-label={'Apagar a etiqueta ' + et.nome}
+                                >
+                                  <X className="h-3 w-3" aria-hidden="true" />
+                                </button>
+                              )}
+                            </span>
+                          )
+                        })}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          value={novaEtiqueta}
+                          maxLength={40}
+                          onChange={(ev) => setNovaEtiqueta(ev.target.value)}
+                          onKeyDown={(ev) => {
+                            if (ev.key === 'Enter') void criarEtiqueta()
+                          }}
+                          placeholder="Nova etiqueta (ex.: Orçamento enviado)"
+                          className="min-w-[180px] flex-1 rounded-md border border-input bg-card px-2 py-1 text-xs"
+                        />
+                        <div className="flex items-center gap-1" role="radiogroup" aria-label="Cor">
+                          {Object.keys(CORES_ETIQUETA).map((cor) => (
+                            <button
+                              key={cor}
+                              type="button"
+                              role="radio"
+                              aria-checked={novaCor === cor}
+                              aria-label={cor}
+                              title={cor}
+                              onClick={() => setNovaCor(cor)}
+                              className={
+                                'h-5 w-5 rounded-full border-2 ' +
+                                (novaCor === cor ? 'border-foreground' : 'border-transparent')
+                              }
+                            >
+                              <span
+                                className="block h-full w-full rounded-full"
+                                style={{ backgroundColor: corEtiqueta(cor) }}
+                              />
+                            </button>
+                          ))}
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={salvandoEtiqueta || novaEtiqueta.trim() === ''}
+                          onClick={() => void criarEtiqueta()}
+                        >
+                          Criar
+                        </Button>
+                      </div>
+                    </>
+                  )}
+                  {avisoEtiqueta && (
+                    <p className="text-xs text-muted-foreground">{avisoEtiqueta}</p>
+                  )}
+                </div>
+              )}
 
               {(observacoes.length > 0 || possoEscrever) && (
                 <div
