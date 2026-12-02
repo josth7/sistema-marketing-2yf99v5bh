@@ -191,5 +191,123 @@ routerAdd('GET', '/backend/v1/tmp/diag-0212', (e) => {
     }
     out.eventos_24h = pe
   } catch (eE) {}
+  // ---------- etiquetas: catálogo, marcações e permissão de cada vendedor ----------
+  try {
+    out.etiquetas = {
+      catalogo: $app.findRecordsByFilter('whatsapp_etiquetas', 'fixture=false', '', 500, 0).length,
+      ativas: $app.findRecordsByFilter(
+        'whatsapp_etiquetas',
+        'fixture=false && ativa=true',
+        '',
+        500,
+        0,
+      ).length,
+      marcacoes: $app.findRecordsByFilter(
+        'whatsapp_conversa_etiquetas',
+        'fixture=false',
+        '',
+        20000,
+        0,
+      ).length,
+    }
+    const lerL = (raw) => {
+      try {
+        if (Array.isArray(raw) && raw.length > 0 && typeof raw[0] === 'number')
+          return JSON.parse(String.fromCharCode.apply(null, raw))
+        if (typeof raw === 'string') return JSON.parse(raw)
+        return raw || []
+      } catch (x) {
+        return []
+      }
+    }
+    const cxs = $app.findRecordsByFilter(
+      'whatsapp_conexoes',
+      "papel='vendedor' && ativo=true && fixture=false",
+      '',
+      50,
+      0,
+    )
+    out.permissoes_vendedores = []
+    var iP = 0
+    for (const c of cxs) {
+      iP++
+      const u = String(c.get('vendedor_user') || '')
+      const gs = $app.findRecordsByFilter(
+        'access_grants',
+        "user_id='" + u + "' && revoked_at=''",
+        '',
+        60,
+        0,
+      )
+      const acoes = []
+      const emps = []
+      const papeis = []
+      var validade = ''
+      for (const g of gs) {
+        for (const a of lerL(g.get('actions'))) if (acoes.indexOf(a) < 0) acoes.push(a)
+        const em = String(g.get('empresa') || '')
+        if (emps.indexOf(em) < 0) emps.push(em)
+        papeis.push(String(g.get('role') || ''))
+        validade +=
+          String(g.get('valid_from') || '').slice(0, 10) +
+          '>' +
+          String(g.get('valid_until') || '').slice(0, 10) +
+          ' '
+      }
+      out.permissoes_vendedores.push({
+        n: iP,
+        grants: gs.length,
+        acoes: acoes,
+        empresas: emps,
+        papeis: papeis,
+        validade: validade,
+      })
+    }
+  } catch (eEt) {
+    out.etiquetas_erro = String(eEt).slice(0, 200)
+  }
+
+  // ---------- "sem resposta" preso: linha com conversa antiga do cliente e resposta nossa mais nova em outro número ----------
+  try {
+    const cvs = $app.findRecordsByFilter('whatsapp_conversas', 'fixture=false', '', 8000, 0)
+    const porTel = {}
+    for (const cv of cvs) {
+      var d = String(cv.get('contato_telefone') || '').replace(/\D/g, '')
+      if (d.indexOf('55') === 0 && d.length > 11) d = d.slice(2)
+      if (d.length === 11 && d.charAt(2) === '9') d = d.slice(0, 2) + d.slice(3)
+      if (d === '') continue
+      if (!porTel[d]) porTel[d] = []
+      porTel[d].push(cv)
+    }
+    var linhasEsperando = 0
+    var presas = 0
+    var resolvidasIgnoradas = 0
+    for (const k in porTel) {
+      var uCli = 0
+      var uNossa = 0
+      var resolv = 0
+      var algumaCliente = false
+      for (const cv of porTel[k]) {
+        const q = new Date(String(cv.get('ultima_mensagem_em') || '').replace(' ', 'T')).getTime()
+        if (String(cv.get('ultimo_autor') || '') === 'cliente') {
+          algumaCliente = true
+          if (q > uCli) uCli = q
+        } else if (q > uNossa) uNossa = q
+        const rq = new Date(String(cv.get('resolvida_em') || '').replace(' ', 'T')).getTime()
+        if (rq > resolv) resolv = rq
+      }
+      if (!algumaCliente) continue
+      linhasEsperando++
+      if (uNossa > uCli) presas++
+      else if (resolv > uCli) resolvidasIgnoradas++
+    }
+    out.sem_resposta = {
+      linhas_marcadas_hoje: linhasEsperando,
+      ja_respondidas_em_outro_numero: presas,
+      resolvidas_mas_marcadas: resolvidasIgnoradas,
+    }
+  } catch (eSr) {
+    out.sem_resposta_erro = String(eSr).slice(0, 200)
+  }
   return e.json(200, out)
 })
