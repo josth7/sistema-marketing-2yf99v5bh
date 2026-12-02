@@ -54,30 +54,22 @@ cronAdd('tmp_0212_diag', '* * * * *', () => {
     for (const t of lista) if (String(t.name) === NOME) meu = t
 
     if (!meu) {
+      // formato da D-API (não o da Meta): o corpo vai em `bodyText`
       const corpo = {
         name: NOME,
         category: 'UTILITY',
         language: 'pt_BR',
-        components: [
-          {
-            type: 'BODY',
-            text:
-              'Olá, {{1}}! Um cliente está esperando o seu atendimento.\n\n' +
-              'Cliente: {{2}}\nTelefone: {{3}}\nContexto: {{4}}\n\n' +
-              'Para responder agora, toque no link: {{5}}\n\n' +
-              'Este é um aviso automático do sistema de atendimento.',
-            example: {
-              body_text: [
-                [
-                  'Fábio',
-                  'Maria Souza',
-                  '(41) 99999-0000',
-                  'respondeu na central: "Quero saber o preço"',
-                  'https://wa.me/5541999990000',
-                ],
-              ],
-            },
-          },
+        bodyText:
+          'Olá, {{1}}! Um cliente está esperando o seu atendimento.\n\n' +
+          'Cliente: {{2}}\nTelefone: {{3}}\nContexto: {{4}}\n\n' +
+          'Para responder agora, toque no link: {{5}}\n\n' +
+          'Este é um aviso automático do sistema de atendimento.',
+        bodyExamples: [
+          'Fábio',
+          'Maria Souza',
+          '(41) 99999-0000',
+          'respondeu na central: "Quero saber o preço"',
+          'https://wa.me/5541999990000',
         ],
       }
       const r2 = $http.send({

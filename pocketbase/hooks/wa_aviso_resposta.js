@@ -232,7 +232,8 @@ cronAdd('wa_aviso_resposta', '*/2 * * * *', () => {
       try {
         const saidas = app.findRecordsByFilter(
           app.findCollectionByNameOrId('whatsapp_mensagens'),
-          "conexao='" + cx + "' && contato_telefone='" + tel + "' && direcao='saida'",
+          // 02/12: vale resposta por QUALQUER número (central ou do vendedor)
+          "contato_telefone~'" + String(tel).replace(/\D/g, '').slice(-8) + "' && direcao='saida'",
           '',
           200,
           0,
