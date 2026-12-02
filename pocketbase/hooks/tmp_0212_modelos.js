@@ -309,5 +309,48 @@ routerAdd('GET', '/backend/v1/tmp/diag-0212', (e) => {
   } catch (eSr) {
     out.sem_resposta_erro = String(eSr).slice(0, 200)
   }
+  // ---------- teste: o mesmo caminho da criação de etiqueta (registro de teste, apagado em seguida) ----------
+  try {
+    const passos = []
+    try {
+      const js = $app.findRecordsByFilter(
+        'whatsapp_etiquetas',
+        "empresa='466e6h3zvebl0rf' && fixture=true && nome_chave={:chave}",
+        '',
+        1,
+        0,
+        { chave: 'teste diag' },
+      )
+      passos.push('busca ok ' + js.length)
+    } catch (b1) {
+      passos.push('busca ERRO ' + String(b1).slice(0, 160))
+    }
+    try {
+      const r = new Record($app.findCollectionByNameOrId('whatsapp_etiquetas'))
+      r.set('empresa', '466e6h3zvebl0rf')
+      r.set('nome_chave', 'teste diag')
+      r.set('fixture', true)
+      r.set('criado_por', 'diag')
+      r.set('nome', 'Teste diag')
+      r.set('cor', 'cinza')
+      r.set('ativa', true)
+      $app.save(r)
+      passos.push('salvar ok')
+      const l = new Record($app.findCollectionByNameOrId('whatsapp_conversa_etiquetas'))
+      l.set('empresa', '466e6h3zvebl0rf')
+      l.set('conversa', 'diagconversa000')
+      l.set('etiqueta', r.id)
+      l.set('por', 'diag')
+      l.set('fixture', true)
+      $app.save(l)
+      passos.push('marcar ok')
+      $app.delete(l)
+      $app.delete(r)
+      passos.push('apagado')
+    } catch (b2) {
+      passos.push('ERRO ' + String(b2).slice(0, 200))
+    }
+    out.teste_etiqueta = passos
+  } catch (eTe) {}
   return e.json(200, out)
 })
