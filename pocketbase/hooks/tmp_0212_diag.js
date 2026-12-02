@@ -1,125 +1,111 @@
 /// <reference path="../pb_data/types.d.ts" />
 /**
  * tmp_0212_diag — diagnóstico TEMPORÁRIO de 02/12/2026 (consultor), só leitura.
- * Por que o aviso ao vendedor não chega sem o "oi": lista os números, os modelos
- * aprovados na central e os envios das últimas 48h. Não grava nada.
- * Depois da leitura vira stub (apagar o arquivo não desimplanta o hook).
+ * Passo 2: o "bom dia" de cada vendedor chega na central? É gravado? Os avisos
+ * guardados são soltos? Não grava nada. Depois da leitura vira stub.
  */
 cronAdd('tmp_0212_diag', '* * * * *', () => {
-  const L = (s) => console.log('DIAG0212 ' + s)
+  const L = (s) => console.log('DIAG0212B ' + s)
   const dig = (x) => String(x || '').replace(/\D/g, '')
   try {
-    const cxs = $app.findRecordsByFilter('whatsapp_conexoes', 'fixture=false', '', 50, 0)
-    for (const c of cxs) {
-      const u = String(c.get('vendedor_user') || '')
-      var nome = ''
-      try {
-        if (u !== '') nome = String($app.findRecordById('users', u).get('name') || '')
-      } catch (eU) {}
-      L(
-        'CX ' +
-          c.id +
-          ' papel=' +
-          c.get('papel') +
-          ' ativo=' +
-          c.get('ativo') +
-          ' emp=' +
-          c.get('empresa') +
-          ' nome=' +
-          (nome || c.get('nome_exibicao')) +
-          ' num=*' +
-          dig(c.get('numero')).slice(-4) +
-          ' sess=' +
-          (String(c.get('session_id') || '') !== '' ? 'sim' : 'nao') +
-          ' modeloAv=' +
-          c.get('modelo_aviso_vendedor') +
-          ' apres=' +
-          c.get('apresentacao_ativa') +
-          ' status=' +
-          c.get('ultimo_status_conexao'),
-      )
-    }
-    for (const c of cxs) {
-      if (String(c.get('papel')) !== 'central' || c.get('ativo') !== true) continue
-      const sess = String(c.get('session_id') || '')
-      var chave = ''
-      try {
-        const n = String(c.get('nome_segredo_chave') || '')
-        if (n !== '') chave = String($secrets.get(n) || '')
-        if (chave === '') chave = String($secrets.get('DAPI_USER_KEY') || '')
-      } catch (eK) {}
-      try {
-        const r = $http.send({
-          url:
-            'https://api.d-api.cloud/api/v1/connections/cloud-api/' +
-            encodeURIComponent(sess) +
-            '/templates',
-          method: 'GET',
-          headers: { Authorization: chave, Accept: 'application/json' },
-          timeout: 25,
-        })
-        var b = r.body
-        if (Array.isArray(b)) b = String.fromCharCode.apply(null, b)
-        L('TPL central ' + c.id + ' http=' + r.statusCode)
-        var j = null
-        try {
-          j = JSON.parse(String(b))
-        } catch (eJ) {
-          L('TPL corpo ' + String(b).slice(0, 200))
-        }
-        var lista = j ? j.data || j.templates || j : []
-        if (!Array.isArray(lista)) lista = []
-        for (const t of lista) {
-          var corpo = ''
-          try {
-            for (const cp of t.components || [])
-              if (String(cp.type).toUpperCase() === 'BODY') corpo = String(cp.text || '')
-          } catch (eC) {}
-          const nv = (corpo.match(/\{\{\d+\}\}/g) || []).length
-          L(
-            'TPL ' +
-              t.name +
-              ' | ' +
-              t.status +
-              ' | ' +
-              t.category +
-              ' | ' +
-              t.language +
-              ' | vars=' +
-              nv +
-              ' | ' +
-              corpo.slice(0, 90).replace(/\n/g, ' '),
-          )
-        }
-      } catch (eT) {
-        L('TPL erro ' + String(eT).slice(0, 120))
-      }
-    }
-    const d = new Date(Date.now() - 48 * 3600e3).toISOString().replace('T', ' ')
-    const envs = $app.findRecordsByFilter(
-      'whatsapp_envios',
-      "fixture=false && created>='" + d + "'",
-      '-created',
-      2000,
+    const cen = $app.findRecordsByFilter(
+      'whatsapp_conexoes',
+      "papel='central' && ativo=true && fixture=false",
+      '',
+      1,
+      0,
+    )[0]
+    const d72 = new Date(Date.now() - 72 * 3600e3).toISOString().replace('T', ' ')
+    const vs = $app.findRecordsByFilter(
+      'whatsapp_conexoes',
+      "papel='vendedor' && ativo=true && fixture=false",
+      '',
+      20,
       0,
     )
-    const agg = {}
-    for (const v of envs) {
-      const mot = String(v.get('motivo') || '')
-      if (mot.indexOf('aviso') < 0 && mot.indexOf('transf') < 0 && mot.indexOf('apres') < 0)
-        continue
-      const k =
-        mot +
-        ' *' +
-        dig(v.get('destino_telefone')).slice(-4) +
-        ' ' +
-        v.get('estado') +
-        ' ' +
-        String(v.get('ultimo_erro') || '').slice(0, 60)
-      agg[k] = (agg[k] || 0) + 1
+    for (const v of vs) {
+      var num = dig(v.get('numero'))
+      const u8 = num.slice(-8)
+      var nome = ''
+      try {
+        nome = String(
+          $app.findRecordById('users', String(v.get('vendedor_user'))).get('name') || '',
+        )
+      } catch (eU) {}
+      var ent = []
+      try {
+        ent = $app.findRecordsByFilter(
+          'whatsapp_mensagens',
+          "conexao='" +
+            cen.id +
+            "' && direcao='entrada' && contato_telefone~'" +
+            u8 +
+            "' && created>='" +
+            d72 +
+            "'",
+          '-created',
+          50,
+          0,
+        )
+      } catch (eE) {}
+      var evs = []
+      try {
+        evs = $app.findRecordsByFilter(
+          'whatsapp_eventos',
+          "created>='" + d72 + "' && payload~'" + u8 + "'",
+          '-created',
+          50,
+          0,
+        )
+      } catch (eV) {
+        L('evento filtro falhou ' + String(eV).slice(0, 80))
+      }
+      var soltos = 0
+      var guard = 0
+      try {
+        soltos = $app.findRecordsByFilter(
+          'whatsapp_envios',
+          "motivo='aviso_vendedor' && destino_telefone~'" +
+            u8 +
+            "' && estado='enviado' && created>='" +
+            d72 +
+            "'",
+          '',
+          500,
+          0,
+        ).length
+        guard = $app.findRecordsByFilter(
+          'whatsapp_envios',
+          "motivo='aviso_vendedor' && destino_telefone~'" +
+            u8 +
+            "' && estado='fora_da_janela_sem_modelo'",
+          '',
+          2000,
+          0,
+        ).length
+      } catch (eS) {}
+      L(
+        nome +
+          ' *' +
+          num.slice(-4) +
+          ' | entradas na central 72h=' +
+          ent.length +
+          (ent.length ? ' (ultima ' + String(ent[0].get('created')).slice(0, 16) + ')' : '') +
+          ' | eventos com o numero 72h=' +
+          evs.length +
+          (evs.length
+            ? ' (ultimo ' +
+              String(evs[0].get('created')).slice(0, 16) +
+              ' ' +
+              String(evs[0].get('tipo') || evs[0].get('evento') || '') +
+              ')'
+            : '') +
+          ' | avisos enviados 72h=' +
+          soltos +
+          ' | guardados agora=' +
+          guard,
+      )
     }
-    L('ENV total48h=' + envs.length)
-    for (const k in agg) L('ENV ' + k + ' x' + agg[k])
   } catch (e) {
     L('ERRO ' + String(e).slice(0, 150))
   }
