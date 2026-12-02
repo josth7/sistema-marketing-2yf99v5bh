@@ -1,12 +1,16 @@
 /// <reference path="../pb_data/types.d.ts" />
 /**
- * tmp_0212_diag — diagnóstico TEMPORÁRIO de 02/12/2026 (consultor), só leitura.
- * Passo 2: o "bom dia" de cada vendedor chega na central? É gravado? Os avisos
- * guardados são soltos? Não grava nada. Depois da leitura vira stub.
+ * tmp_0212_diag — rotina TEMPORÁRIA de 02/12/2026 (consultor).
+ * Aviso ao vendedor sem precisar do "oi": cria UMA vez o modelo de utilidade
+ * `haisan_aviso_vendedor` na conta da central (pela D-API), acompanha a
+ * aprovação da Meta e, quando aprovado, grava o nome em
+ * whatsapp_conexoes.modelo_aviso_vendedor da central. Variáveis na ordem que o
+ * sistema já usa: {{1}} vendedor, {{2}} cliente, {{3}} telefone,
+ * {{4}} contexto, {{5}} link. Depois de ligado vira stub.
  */
 cronAdd('tmp_0212_diag', '* * * * *', () => {
-  const L = (s) => console.log('DIAG0212B ' + s)
-  const dig = (x) => String(x || '').replace(/\D/g, '')
+  const L = (s) => console.log('MODELO0212 ' + s)
+  const NOME = 'haisan_aviso_vendedor'
   try {
     const cen = $app.findRecordsByFilter(
       'whatsapp_conexoes',
@@ -15,98 +19,98 @@ cronAdd('tmp_0212_diag', '* * * * *', () => {
       1,
       0,
     )[0]
-    const d72 = new Date(Date.now() - 72 * 3600e3).toISOString().replace('T', ' ')
-    const vs = $app.findRecordsByFilter(
-      'whatsapp_conexoes',
-      "papel='vendedor' && ativo=true && fixture=false",
-      '',
-      20,
-      0,
-    )
-    for (const v of vs) {
-      var num = dig(v.get('numero'))
-      const u8 = num.slice(-8)
-      var nome = ''
-      try {
-        nome = String(
-          $app.findRecordById('users', String(v.get('vendedor_user'))).get('name') || '',
-        )
-      } catch (eU) {}
-      var ent = []
-      try {
-        ent = $app.findRecordsByFilter(
-          'whatsapp_mensagens',
-          "conexao='" +
-            cen.id +
-            "' && direcao='entrada' && contato_telefone~'" +
-            u8 +
-            "' && created>='" +
-            d72 +
-            "'",
-          '-created',
-          50,
-          0,
-        )
-      } catch (eE) {}
-      var evs = []
-      try {
-        evs = $app.findRecordsByFilter(
-          'whatsapp_eventos',
-          "created>='" + d72 + "' && payload~'" + u8 + "'",
-          '-created',
-          50,
-          0,
-        )
-      } catch (eV) {
-        L('evento filtro falhou ' + String(eV).slice(0, 80))
+    if (!cen) return L('sem central')
+    const sess = String(cen.get('session_id') || '')
+    var chave = ''
+    try {
+      const n = String(cen.get('nome_segredo_chave') || '')
+      if (n !== '') chave = String($secrets.get(n) || '')
+      if (chave === '') chave = String($secrets.get('DAPI_USER_KEY') || '')
+    } catch (eK) {}
+    const base =
+      'https://api.d-api.cloud/api/v1/connections/cloud-api/' +
+      encodeURIComponent(sess) +
+      '/templates'
+    const ler = (r) => {
+      var b = r.body
+      if (Array.isArray(b)) b = String.fromCharCode.apply(null, b)
+      return String(b || '')
+    }
+
+    // 1) já existe?
+    const r1 = $http.send({
+      url: base,
+      method: 'GET',
+      headers: { Authorization: chave, Accept: 'application/json' },
+      timeout: 25,
+    })
+    var lista = []
+    try {
+      const j = JSON.parse(ler(r1))
+      lista = j.data || j.templates || j
+      if (!Array.isArray(lista)) lista = []
+    } catch (eP) {}
+    var meu = null
+    for (const t of lista) if (String(t.name) === NOME) meu = t
+
+    if (!meu) {
+      const corpo = {
+        name: NOME,
+        category: 'UTILITY',
+        language: 'pt_BR',
+        components: [
+          {
+            type: 'BODY',
+            text:
+              'Olá, {{1}}! Um cliente está esperando o seu atendimento.\n\n' +
+              'Cliente: {{2}}\nTelefone: {{3}}\nContexto: {{4}}\n\n' +
+              'Para responder agora, toque no link: {{5}}\n\n' +
+              'Este é um aviso automático do sistema de atendimento.',
+            example: {
+              body_text: [
+                [
+                  'Fábio',
+                  'Maria Souza',
+                  '(41) 99999-0000',
+                  'respondeu na central: "Quero saber o preço"',
+                  'https://wa.me/5541999990000',
+                ],
+              ],
+            },
+          },
+        ],
       }
-      var soltos = 0
-      var guard = 0
-      try {
-        soltos = $app.findRecordsByFilter(
-          'whatsapp_envios',
-          "motivo='aviso_vendedor' && destino_telefone~'" +
-            u8 +
-            "' && estado='enviado' && created>='" +
-            d72 +
-            "'",
-          '',
-          500,
-          0,
-        ).length
-        guard = $app.findRecordsByFilter(
-          'whatsapp_envios',
-          "motivo='aviso_vendedor' && destino_telefone~'" +
-            u8 +
-            "' && estado='fora_da_janela_sem_modelo'",
-          '',
-          2000,
-          0,
-        ).length
-      } catch (eS) {}
-      L(
-        nome +
-          ' *' +
-          num.slice(-4) +
-          ' | entradas na central 72h=' +
-          ent.length +
-          (ent.length ? ' (ultima ' + String(ent[0].get('created')).slice(0, 16) + ')' : '') +
-          ' | eventos com o numero 72h=' +
-          evs.length +
-          (evs.length
-            ? ' (ultimo ' +
-              String(evs[0].get('created')).slice(0, 16) +
-              ' ' +
-              String(evs[0].get('tipo') || evs[0].get('evento') || '') +
-              ')'
-            : '') +
-          ' | avisos enviados 72h=' +
-          soltos +
-          ' | guardados agora=' +
-          guard,
-      )
+      const r2 = $http.send({
+        url: base,
+        method: 'POST',
+        headers: {
+          Authorization: chave,
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(corpo),
+        timeout: 25,
+      })
+      return L('criar http=' + r2.statusCode + ' resp=' + ler(r2).slice(0, 300))
+    }
+
+    const st = String(meu.status || '').toUpperCase()
+    L(
+      'modelo ' +
+        NOME +
+        ' status=' +
+        st +
+        ' categoria=' +
+        meu.category +
+        ' motivo=' +
+        String(meu.rejected_reason || ''),
+    )
+    if (st === 'APPROVED' && String(cen.get('modelo_aviso_vendedor') || '') === '') {
+      cen.set('modelo_aviso_vendedor', NOME)
+      $app.save(cen)
+      L('central ligada com o modelo ' + NOME)
     }
   } catch (e) {
-    L('ERRO ' + String(e).slice(0, 150))
+    L('ERRO ' + String(e).slice(0, 200))
   }
 })

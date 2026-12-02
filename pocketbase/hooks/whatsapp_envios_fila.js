@@ -266,7 +266,13 @@ cronAdd('whatsapp_envios_fila', '*/2 * * * *', () => {
         var partes = vars.split('|')
         var valores = []
         for (var iv = 0; iv < partes.length; iv++) {
-          if (String(partes[iv]) !== '') valores.push(String(partes[iv]).slice(0, 200))
+          // 02/12: a Meta recusa variável com quebra de linha, tab ou mais de
+          // 4 espaços seguidos (erro 132018). Limpa antes de mandar.
+          var vLimpa = String(partes[iv])
+            .replace(/[\r\n\t]+/g, ' ')
+            .replace(/\s{2,}/g, ' ')
+            .trim()
+          if (vLimpa !== '') valores.push(vLimpa.slice(0, 200))
         }
         corpo.template.bodyVariables = valores
       }
