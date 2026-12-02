@@ -53,7 +53,15 @@ cronAdd('tmp_0212_diag', '* * * * *', () => {
     var meu = null
     for (const t of lista) if (String(t.name) === NOME) meu = t
 
+    // 02/12 13:55: a Meta já tem o modelo (criado numa tentativa anterior) e a
+    // lista da D-API não mostra modelo pendente. Não tenta criar de novo:
+    // só acompanha, a cada 10 min, e liga a central quando aparecer aprovado.
     if (!meu) {
+      if (new Date().getMinutes() % 10 === 0)
+        L('modelo ' + NOME + ' ainda não aparece na lista (aguardando a Meta)')
+      return
+    }
+    if (false) {
       // formato da D-API (não o da Meta): o corpo vai em `bodyText`
       const corpo = {
         name: NOME,
