@@ -13,6 +13,103 @@ routerAdd('GET', '/backend/v1/tmp/diag-0212', (e) => {
   const out = { ok: true }
   // ---------- pedir à Meta o modelo do aviso ao vendedor (autorizado pelo Rodrigo, 02/12) ----------
   const criar = String(e.request.url.query().get('criar') || '')
+  // ---------- ver o motivo da recusa de um modelo ----------
+  const verId = String(e.request.url.query().get('ver') || '').replace(/\D/g, '')
+  if (verId !== '') {
+    const resV = {}
+    try {
+      const cenV = $app.findRecordsByFilter(
+        'whatsapp_conexoes',
+        "papel='central' && ativo=true && fixture=false",
+        '',
+        1,
+        0,
+      )[0]
+      var chV = ''
+      try {
+        chV = String($secrets.get(String(cenV.get('nome_segredo_chave') || '')) || '')
+      } catch (eKv) {}
+      const baseV =
+        'https://api.d-api.cloud/api/v1/connections/cloud-api/' +
+        encodeURIComponent(String(cenV.get('session_id') || '')) +
+        '/templates'
+      for (const u of [
+        baseV + '/' + verId,
+        baseV + '?status=REJECTED',
+        baseV + '?name=aviso_vendedor_novo_cliente',
+      ]) {
+        try {
+          const rV = $http.send({
+            url: u,
+            method: 'GET',
+            headers: { Authorization: chV, Accept: 'application/json' },
+            timeout: 25,
+          })
+          var bV = rV.body
+          if (Array.isArray(bV)) bV = String.fromCharCode.apply(null, bV)
+          resV[u.replace(/.*\/templates/, '')] =
+            rV.statusCode +
+            ' ' +
+            String(bV || '')
+              .replace(/[0-9]{10,}/g, '***')
+              .slice(0, 1500)
+        } catch (eV) {
+          resV[u] = 'erro ' + String(eV).slice(0, 120)
+        }
+      }
+    } catch (eVt) {
+      resV.erro = String(eVt).slice(0, 200)
+    }
+    return e.json(200, resV)
+  }
+  // 02/12: versão curta, sem link e sem assunto (3 variáveis)
+  if (criar === 'aviso_vendedor_cliente') {
+    try {
+      const cen3 = $app.findRecordsByFilter(
+        'whatsapp_conexoes',
+        "papel='central' && ativo=true && fixture=false",
+        '',
+        1,
+        0,
+      )[0]
+      var ch3 = ''
+      try {
+        ch3 = String($secrets.get(String(cen3.get('nome_segredo_chave') || '')) || '')
+      } catch (eK3) {}
+      const corpo3 = {
+        name: criar,
+        category: String(e.request.url.query().get('cat') || 'UTILITY'),
+        language: 'pt_BR',
+        bodyText:
+          'Olá, {{1}}! Você tem um novo cliente para atender: {{2}}, telefone {{3}}. ' +
+          'Os detalhes da conversa estão no sistema de atendimento da Haisan.',
+        bodyExamples: ['Fábio', 'Maria Souza', '(41) 99999-0000'],
+      }
+      const r3 = $http.send({
+        url:
+          'https://api.d-api.cloud/api/v1/connections/cloud-api/' +
+          encodeURIComponent(String(cen3.get('session_id') || '')) +
+          '/templates',
+        method: 'POST',
+        headers: {
+          Authorization: ch3,
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(corpo3),
+        timeout: 30,
+      })
+      var b3 = r3.body
+      if (Array.isArray(b3)) b3 = String.fromCharCode.apply(null, b3)
+      return e.json(200, {
+        criar: criar,
+        http: r3.statusCode,
+        resp: String(b3 || '').slice(0, 800),
+      })
+    } catch (eC3) {
+      return e.json(200, { criar: criar, erro: String(eC3).slice(0, 300) })
+    }
+  }
   if (criar === 'aviso_atendimento_vendedor' || criar === 'aviso_vendedor_novo_cliente') {
     try {
       const cenC = $app.findRecordsByFilter(
