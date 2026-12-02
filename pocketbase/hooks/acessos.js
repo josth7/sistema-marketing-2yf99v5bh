@@ -287,6 +287,28 @@ routerAdd(
   'POST',
   '/backend/v1/acessos/grants',
   (e) => {
+    // 02/12 (consultor, revisão de segurança): acesso de DONO (Josth, Anézia)
+    // só é criado ou mexido por outro dono.
+    try {
+      const meuEmailC = String(e.auth ? e.auth.getString('email') : '').toLowerCase()
+      const souDonoC = meuEmailC === 'anezia@haisan.com.br' || meuEmailC.indexOf('josth') >= 0
+      if (e.auth && !souDonoC) {
+        const bodyC = e.requestInfo().body || {}
+        var emAlvoC = String(bodyC.user_email || '')
+          .trim()
+          .toLowerCase()
+        if (emAlvoC === '' && bodyC.user_id) {
+          try {
+            emAlvoC = String(
+              $app.findRecordById('users', String(bodyC.user_id)).getString('email') || '',
+            ).toLowerCase()
+          } catch (eUC) {}
+        }
+        if (emAlvoC === 'anezia@haisan.com.br' || emAlvoC.indexOf('josth') >= 0) {
+          return e.json(403, { ok: false, erro: 'só um dono mexe no acesso de outro dono' })
+        }
+      }
+    } catch (eDC) {}
     // ---------- empresa ativa (CA-3-88) ----------
     // Lê os grants AQUI, no escopo da rota: `const meus` de dentro de um try
     // não existe fora dele (lança, o catch engole, o 403 não dispara).
@@ -593,6 +615,21 @@ routerAdd(
   'POST',
   '/backend/v1/acessos/grants/{id}/revoke',
   (e) => {
+    // 02/12 (consultor, revisão de segurança): acesso de DONO só é revogado
+    // por outro dono.
+    try {
+      const meuEmailR = String(e.auth ? e.auth.getString('email') : '').toLowerCase()
+      const souDonoR = meuEmailR === 'anezia@haisan.com.br' || meuEmailR.indexOf('josth') >= 0
+      if (e.auth && !souDonoR) {
+        const gAlvo = $app.findRecordById('access_grants', e.request.pathValue('id'))
+        const emA = String(
+          $app.findRecordById('users', String(gAlvo.get('user_id'))).getString('email') || '',
+        ).toLowerCase()
+        if (emA === 'anezia@haisan.com.br' || emA.indexOf('josth') >= 0) {
+          return e.json(403, { ok: false, erro: 'só um dono mexe no acesso de outro dono' })
+        }
+      }
+    } catch (eDR) {}
     // ---------- empresa ativa (CA-3-88) ----------
     // Lê os grants AQUI, no escopo da rota: `const meus` de dentro de um try
     // não existe fora dele (lança, o catch engole, o 403 não dispara).

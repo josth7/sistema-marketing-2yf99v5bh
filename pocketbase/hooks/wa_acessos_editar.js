@@ -122,6 +122,49 @@ routerAdd(
   'POST',
   '/backend/v1/acessos/pessoa/{id}',
   (e) => {
+    // 02/12 (consultor, revisão de segurança): só um dono mexe no acesso de
+    // outro dono; e quem não é dono só mexe em pessoa da empresa ativa.
+    try {
+      const meuEmailP = String(e.auth ? e.auth.getString('email') : '').toLowerCase()
+      const souDonoP = meuEmailP === 'anezia@haisan.com.br' || meuEmailP.indexOf('josth') >= 0
+      if (e.auth && !souDonoP) {
+        const alvoP = $app.findRecordById('users', e.request.pathValue('id'))
+        const emP = String(alvoP.getString('email') || '').toLowerCase()
+        if (emP === 'anezia@haisan.com.br' || emP.indexOf('josth') >= 0) {
+          return e.json(403, { ok: false, erro: 'só um dono mexe no acesso de outro dono' })
+        }
+        // empresa ativa de quem pede: header X-Empresa conferido nos grants dele
+        var empsP = []
+        const gsP = $app.findRecordsByFilter(
+          'access_grants',
+          "user_id='" + e.auth.id + "' && revoked_at=''",
+          '',
+          60,
+          0,
+        )
+        for (const gP of gsP) {
+          const x = String(gP.get('empresa') || '')
+          if (x !== '' && empsP.indexOf(x) < 0) empsP.push(x)
+        }
+        var ativaP = String(e.request.header.get('X-Empresa') || '')
+        if (ativaP === '' || empsP.indexOf(ativaP) < 0) ativaP = empsP.length > 0 ? empsP[0] : ''
+        if (ativaP !== '') {
+          const gsAlvo = $app.findRecordsByFilter(
+            'access_grants',
+            "user_id='" + alvoP.id + "'",
+            '',
+            60,
+            0,
+          )
+          var mesmaEmpresa = gsAlvo.length === 0
+          for (const gA of gsAlvo) {
+            const ea = String(gA.get('empresa') || '')
+            if (ea === '' || ea === ativaP) mesmaEmpresa = true
+          }
+          if (!mesmaEmpresa) return e.json(404, { ok: false, erro: 'pessoa não encontrada' })
+        }
+      }
+    } catch (eDP) {}
     // ---------- empresa ativa (CA-3-88) ----------
     // Lê os grants AQUI, no escopo da rota: `const meus` de dentro de um try
     // não existe fora dele (lança, o catch engole, o 403 não dispara).
