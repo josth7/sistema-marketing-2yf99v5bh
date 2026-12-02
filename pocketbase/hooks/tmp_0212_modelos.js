@@ -34,6 +34,43 @@ routerAdd('GET', '/backend/v1/tmp/diag-0212', (e) => {
 
   // ---------- pedir o modelo do aviso ----------
   const criar = String(e.request.url.query().get('criar') || '')
+  // 02/12: versão sem link (o link num campo variável é o suspeito da recusa).
+  // 4 variáveis: vendedor, cliente, telefone, assunto. O telefone já fica
+  // tocável no WhatsApp do vendedor.
+  if (criar === 'aviso_vendedor_curto' || criar === 'aviso_vendedor_curto_mkt') {
+    const corpoC = {
+      name: criar,
+      category: criar === 'aviso_vendedor_curto_mkt' ? 'MARKETING' : 'UTILITY',
+      language: 'pt_BR',
+      bodyText:
+        'Olá, {{1}}! O cliente {{2}} foi encaminhado para você pelo atendimento da Haisan.\n\n' +
+        'Telefone: {{3}}\nAssunto: {{4}}\n\n' +
+        'Responda o cliente pelo seu WhatsApp assim que possível.',
+      bodyExample: ['Fábio', 'Maria Souza', '(41) 99999-0000', 'orçamento de cadeiras'],
+    }
+    try {
+      const rK = $http.send({
+        url: base,
+        method: 'POST',
+        headers: {
+          Authorization: chave,
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(corpoC),
+        timeout: 30,
+      })
+      var bK = rK.body
+      if (Array.isArray(bK)) bK = String.fromCharCode.apply(null, bK)
+      return e.json(200, {
+        criar: criar,
+        http: rK.statusCode,
+        resp: String(bK || '').slice(0, 800),
+      })
+    } catch (eCk) {
+      return e.json(200, { criar: criar, erro: String(eCk).slice(0, 300) })
+    }
+  }
   if (criar === 'aviso_vendedor_lead' || criar === 'aviso_vendedor_lead_mkt') {
     const corpoM = {
       name: criar,

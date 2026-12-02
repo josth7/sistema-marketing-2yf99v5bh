@@ -379,24 +379,26 @@ cronAdd('wa_avisos_retidos', '*/3 * * * *', () => {
           $app.findRecordById('whatsapp_conexoes', cx).get('modelo_aviso_vendedor') || '',
         )
       } catch (eMc) {}
-      var aberta = modeloCx !== ''
-      if (!aberta)
-        try {
-          const ms = $app.findRecordsByFilter(
-            'whatsapp_mensagens',
-            "conexao='" +
-              cx +
-              "' && direcao='entrada' && contato_telefone~'" +
-              dest.slice(-8) +
-              "' && created>='" +
-              desde24 +
-              "'",
-            '',
-            1,
-            0,
-          )
-          aberta = !!(ms && ms.length > 0)
-        } catch (e2) {}
+      // janela de verdade (o vendedor falou com a central nas últimas 24h)
+      var janelaAberta = false
+      try {
+        const ms = $app.findRecordsByFilter(
+          'whatsapp_mensagens',
+          "conexao='" +
+            cx +
+            "' && direcao='entrada' && contato_telefone~'" +
+            dest.slice(-8) +
+            "' && created>='" +
+            desde24 +
+            "'",
+          '',
+          1,
+          0,
+        )
+        janelaAberta = !!(ms && ms.length > 0)
+      } catch (e2) {}
+      // sai com janela aberta (texto) ou com modelo aprovado (modelo curto)
+      const aberta = janelaAberta || modeloCx !== ''
       if (!aberta) {
         aguardando += grupos[k].length
         continue
@@ -412,6 +414,13 @@ cronAdd('wa_avisos_retidos', '*/3 * * * *', () => {
       var n = 0
       for (const r of lista) {
         const leadId = String(r.get('lead') || '')
+        // 02/12: o aviso COMPLETO guardado depois do modelo curto só sai com a
+        // janela aberta (resposta do vendedor) — nunca vira modelo de novo
+        const ehDetalhe = String(r.get('dedupe_key') || '').indexOf('detalhe|') === 0
+        if (ehDetalhe && !janelaAberta) {
+          aguardando++
+          continue
+        }
         var motivoFim = ''
         if (leadId !== '' && vistos[leadId]) motivoFim = 'repetido do mesmo cliente'
         if (motivoFim === '' && n >= 5) motivoFim = 'limite de avisos de uma vez'
@@ -446,7 +455,12 @@ cronAdd('wa_avisos_retidos', '*/3 * * * *', () => {
             // 02/12: sem janela e com modelo → vira envio por modelo, com as
             // 5 variáveis na ordem do modelo: vendedor, cliente, telefone,
             // assunto, link para chamar o cliente
-            if (modeloCx !== '' && String(r.get('modo') || '') !== 'modelo') {
+            if (
+              modeloCx !== '' &&
+              !janelaAberta &&
+              !ehDetalhe &&
+              String(r.get('modo') || '') !== 'modelo'
+            ) {
               var primV = 'vendedor'
               try {
                 const cxV = $app.findRecordsByFilter(

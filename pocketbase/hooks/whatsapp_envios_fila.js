@@ -158,8 +158,40 @@ cronAdd('whatsapp_envios_fila', '*/2 * * * *', () => {
     // janela de 24h. Usado no aviso de lead novo ao vendedor, quando ele não
     // falou com a central nas últimas 24h (erro 131047).
     const modo = String(env.get('modo') || 'texto')
-    const ehModelo = modo === 'modelo'
+    var ehModelo = modo === 'modelo'
     const nomeModelo = String(env.get('modelo_nome') || '')
+
+    // ===== 02/12 (pedido do Rodrigo): AVISO AO VENDEDOR — MODELO SÓ SEM JANELA =====
+    // Janela aberta (o vendedor falou com a central nas últimas 24h): vai o
+    // TEXTO normal, com o link — de graça. Janela fechada: vai o MODELO curto
+    // (sem link) e, logo depois, fica guardado o texto normal, que sai assim
+    // que o vendedor responder a central (wa_avisos_retidos, chave detalhe|).
+    var janelaAv = false
+    const ehAvisoVend = String(env.get('motivo') || '') === 'aviso_vendedor' && !ehFixture
+    if (ehAvisoVend && ehModelo) {
+      try {
+        const d8 = destino.replace(/\D/g, '').slice(-8)
+        const desdeJ = new Date(Date.now() - 23 * 3600000)
+          .toISOString()
+          .replace('T', ' ')
+          .slice(0, 19)
+        const mJ = $app.findRecordsByFilter(
+          'whatsapp_mensagens',
+          "conexao='" +
+            String(env.get('conexao') || '') +
+            "' && direcao='entrada' && contato_telefone~'" +
+            d8 +
+            "' && created>='" +
+            desdeJ +
+            "'",
+          '',
+          1,
+          0,
+        )
+        janelaAv = !!(mJ && mJ.length > 0)
+      } catch (eJv) {}
+      if (janelaAv && texto !== '') ehModelo = false
+    }
     const sessionId = String(conexao.get('session_id') || '')
     const secao = String(conexao.get('nome_segredo_chave') || 'DAPI_API_KEY')
 
@@ -274,6 +306,12 @@ cronAdd('whatsapp_envios_fila', '*/2 * * * *', () => {
             .trim()
           if (vLimpa !== '') valores.push(vLimpa.slice(0, 200))
         }
+        // 02/12: o modelo curto do aviso ao vendedor (sem link) tem 4
+        // variáveis; os avisos montam 5 (o 5º é o link). Corta o excesso,
+        // senão a Meta recusa por quantidade de parâmetros.
+        if (nomeModelo.indexOf('aviso_vendedor_curto') === 0 && valores.length > 4) {
+          valores = valores.slice(0, 4)
+        }
         corpo.template.bodyVariables = valores
       }
     } else {
@@ -335,9 +373,30 @@ cronAdd('whatsapp_envios_fila', '*/2 * * * *', () => {
       env.set('ultimo_erro', '')
       env.set('wa_message_id', idEnviado)
       env.set('enviado_em', new Date().toISOString())
+      // 02/12: registra como saiu (o texto normal com janela aberta)
+      if (ehAvisoVend && !ehModelo && modo === 'modelo') env.set('modo', 'texto')
       try {
         $app.save(env)
       } catch (e8) {}
+
+      // 02/12: saiu o MODELO curto ao vendedor → guarda o aviso completo (com
+      // o link) para sair quando ele responder a central e abrir a janela
+      if (ehAvisoVend && ehModelo && nomeModelo !== '' && !midia && texto !== '') {
+        try {
+          const det = new Record(colEnv)
+          det.set('lead', String(env.get('lead') || ''))
+          det.set('conexao', String(env.get('conexao') || ''))
+          det.set('destino_telefone', destino)
+          det.set('motivo', 'aviso_vendedor')
+          det.set('modo', 'texto')
+          det.set('texto', texto)
+          det.set('estado', 'fora_da_janela_sem_modelo')
+          det.set('tentativas', 0)
+          det.set('dedupe_key', 'detalhe|' + env.id)
+          det.set('fixture', false)
+          $app.save(det)
+        } catch (eDet) {}
+      }
 
       // DEFEITO CORRIGIDO (13/11): a mensagem enviada NAO era gravada no
       // historico da conversa. Quem fazia isso era o webhook no evento

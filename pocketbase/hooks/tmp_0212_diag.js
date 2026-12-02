@@ -20,6 +20,8 @@
 cronAdd('tmp_0212_diag', '*/10 * * * *', () => {
   const L = (s) => console.log('MODELO_AVISO ' + s)
   const NOMES = [
+    'aviso_vendedor_curto',
+    'aviso_vendedor_curto_mkt',
     'aviso_vendedor_lead',
     'aviso_vendedor_lead_mkt',
     'aviso_vendedor_novo_cliente',
@@ -75,7 +77,8 @@ cronAdd('tmp_0212_diag', '*/10 * * * *', () => {
           t.bodyParamCount !== undefined && t.bodyParamCount !== null
             ? Number(t.bodyParamCount)
             : (corpo.match(/\{\{\d+\}\}/g) || []).length
-        if (nVars !== 5) continue
+        // modelo completo (5) ou curto sem link (4) — a fila corta o excesso
+        if (nVars !== 5 && !(nVars === 4 && nome.indexOf('aviso_vendedor_curto') === 0)) continue
         if (aprovado === '') aprovado = nome
       }
     }
