@@ -13,7 +13,7 @@ routerAdd('GET', '/backend/v1/tmp/diag-0212', (e) => {
   const out = { ok: true }
   // ---------- pedir à Meta o modelo do aviso ao vendedor (autorizado pelo Rodrigo, 02/12) ----------
   const criar = String(e.request.url.query().get('criar') || '')
-  if (criar === 'aviso_atendimento_vendedor') {
+  if (criar === 'aviso_atendimento_vendedor' || criar === 'aviso_vendedor_novo_cliente') {
     try {
       const cenC = $app.findRecordsByFilter(
         'whatsapp_conexoes',
@@ -28,7 +28,8 @@ routerAdd('GET', '/backend/v1/tmp/diag-0212', (e) => {
       } catch (eKc) {}
       const corpoM = {
         name: criar,
-        category: 'UTILITY',
+        // 02/12: UTILITY foi recusado na hora; o Rodrigo topou pagar marketing
+        category: criar === 'aviso_vendedor_novo_cliente' ? 'MARKETING' : 'UTILITY',
         language: 'pt_BR',
         bodyText:
           'Olá, {{1}}! Um novo atendimento foi passado para você.\n\n' +

@@ -19,7 +19,11 @@
  */
 cronAdd('tmp_0212_diag', '*/10 * * * *', () => {
   const L = (s) => console.log('MODELO_AVISO ' + s)
-  const NOMES = ['aviso_atendimento_vendedor', 'haisan_aviso_vendedor']
+  const NOMES = [
+    'aviso_vendedor_novo_cliente',
+    'aviso_atendimento_vendedor',
+    'haisan_aviso_vendedor',
+  ]
   try {
     const cen = $app.findRecordsByFilter(
       'whatsapp_conexoes',
