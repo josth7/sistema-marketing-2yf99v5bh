@@ -20,6 +20,8 @@
 cronAdd('tmp_0212_diag', '*/10 * * * *', () => {
   const L = (s) => console.log('MODELO_AVISO ' + s)
   const NOMES = [
+    'aviso_vendedor_lead',
+    'aviso_vendedor_lead_mkt',
     'aviso_vendedor_novo_cliente',
     'aviso_atendimento_vendedor',
     'haisan_aviso_vendedor',
@@ -62,13 +64,18 @@ cronAdd('tmp_0212_diag', '*/10 * * * *', () => {
       for (const t of lista) {
         if (String(t.name) !== nome) continue
         if (String(t.status || '').toUpperCase() !== 'APPROVED') continue
-        var corpo = ''
+        // formato da lista da D-API: `body` (texto) e `bodyParamCount`
+        var corpo = String(t.body || '')
         try {
           for (const c of t.components || []) {
             if (String(c.type || '').toUpperCase() === 'BODY') corpo = String(c.text || '')
           }
         } catch (eC) {}
-        if ((corpo.match(/\{\{\d+\}\}/g) || []).length !== 5) continue
+        const nVars =
+          t.bodyParamCount !== undefined && t.bodyParamCount !== null
+            ? Number(t.bodyParamCount)
+            : (corpo.match(/\{\{\d+\}\}/g) || []).length
+        if (nVars !== 5) continue
         if (aprovado === '') aprovado = nome
       }
     }
