@@ -392,15 +392,54 @@ cronAdd('wa_avisos_retidos', '*/3 * * * *', () => {
         aguardando += grupos[k].length
         continue
       }
+      // 02/12: antes de soltar, confere cada aviso. Mais novo primeiro, um por
+      // cliente, no máximo 5 por rodada; descarta o que já foi atendido
+      // (saída para o cliente em qualquer número depois do aviso). O resto
+      // encerra, para não chegar uma enxurrada.
+      const lista = grupos[k]
+        .slice()
+        .sort((a, b) => String(b.get('created')).localeCompare(String(a.get('created'))))
+      const vistos = {}
       var n = 0
-      for (const r of grupos[k]) {
-        if (n >= 60) break
+      for (const r of lista) {
+        const leadId = String(r.get('lead') || '')
+        var motivoFim = ''
+        if (leadId !== '' && vistos[leadId]) motivoFim = 'repetido do mesmo cliente'
+        if (motivoFim === '' && n >= 5) motivoFim = 'limite de avisos de uma vez'
+        if (motivoFim === '' && leadId !== '') {
+          try {
+            const lead = $app.findRecordById('crm_leads', leadId)
+            const tel8 = String(lead.get('telefone') || '')
+              .replace(/\D/g, '')
+              .slice(-8)
+            if (tel8.length === 8) {
+              const resp = $app.findRecordsByFilter(
+                'whatsapp_mensagens',
+                "direcao='saida' && contato_telefone~'" +
+                  tel8 +
+                  "' && created>'" +
+                  String(r.get('created')) +
+                  "'",
+                '',
+                1,
+                0,
+              )
+              if (resp && resp.length > 0) motivoFim = 'cliente ja atendido'
+            }
+          } catch (eL) {}
+        }
+        if (leadId !== '') vistos[leadId] = true
         try {
-          r.set('estado', 'pendente')
-          r.set('tentativas', 0)
+          if (motivoFim !== '') {
+            r.set('estado', 'erro_definitivo')
+            r.set('ultimo_erro', 'encerrado ao soltar: ' + motivoFim)
+          } else {
+            r.set('estado', 'pendente')
+            r.set('tentativas', 0)
+            n++
+            liberados++
+          }
           $app.save(r)
-          n++
-          liberados++
         } catch (e3) {}
       }
     }

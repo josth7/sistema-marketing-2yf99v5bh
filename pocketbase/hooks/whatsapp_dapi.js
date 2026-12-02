@@ -533,7 +533,10 @@ routerAdd('POST', '/backend/v1/whatsapp/dapi/{token}', (e) => {
   var vendedorParaCentral = ''
   if (telefone !== '') {
     try {
-      const outras = $app.findRecordsByFilter(colConexoes, "numero='" + telefone + "'", '', 1, 0)
+      // 02/12: compara com e sem o 9 (o número pode estar cadastrado com 12
+      // dígitos e chegar com 13, ou o contrário)
+      const filtroNum = telefonesBusca.map((t) => "numero='" + t + "'").join(' || ')
+      const outras = $app.findRecordsByFilter(colConexoes, '(' + filtroNum + ')', '', 1, 0)
       if (outras && outras.length > 0) {
         const outra = outras[0]
         if (
@@ -578,7 +581,8 @@ routerAdd('POST', '/backend/v1/whatsapp/dapi/{token}', (e) => {
     var rotuloInterno = ''
     try {
       const colInt = $app.findCollectionByNameOrId('whatsapp_numeros_internos')
-      const ints = $app.findRecordsByFilter(colInt, "numero='" + telefone + "'", '', 1, 0)
+      const filtroInt = telefonesBusca.map((t) => "numero='" + t + "'").join(' || ')
+      const ints = $app.findRecordsByFilter(colInt, '(' + filtroInt + ')', '', 1, 0)
       if (ints && ints.length > 0) {
         ehNumeroInterno = true
         rotuloInterno = String(ints[0].get('rotulo') || 'Equipe Haisan')
@@ -645,7 +649,11 @@ routerAdd('POST', '/backend/v1/whatsapp/dapi/{token}', (e) => {
           msg.set('fixture', ehFixture)
           $app.save(msg)
           msgIdInt = msg.id
-        } catch (eMsgI) {}
+        } catch (eMsgI) {
+          console.log(
+            'whatsapp_dapi: mensagem interna NAO gravada -> ' + String(eMsgI).slice(0, 160),
+          )
+        }
         // atualiza a previa da conversa
         try {
           cvI.set('ultima_mensagem_em', new Date().toISOString())
