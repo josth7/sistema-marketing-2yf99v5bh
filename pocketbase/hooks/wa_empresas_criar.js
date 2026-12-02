@@ -1,4 +1,5 @@
 /// <reference path="../pb_data/types.d.ts" />
+// reimplantado em 02/12 (a implantação anterior caiu no meio)
 /**
  * NOVA EMPRESA PELA TELA (02/12/2026, consultor).
  *

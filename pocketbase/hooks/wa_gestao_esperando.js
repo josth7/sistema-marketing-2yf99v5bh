@@ -1,4 +1,5 @@
 /// <reference path="../pb_data/types.d.ts" />
+// reimplantado em 02/12 (a implantação anterior caiu no meio)
 /**
  * CONVERSAS ESPERANDO — POR CLIENTE, NÃO POR CONVERSA (09/11).
  *

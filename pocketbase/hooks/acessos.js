@@ -1,4 +1,5 @@
 /// <reference path="../pb_data/types.d.ts" />
+// reimplantado em 02/12 (a implantação anterior caiu no meio)
 /**
  * Hooks do servidor — acessos e permissões (SPEC-2-005, card f9a2a3eb, CA-2-12).
  *

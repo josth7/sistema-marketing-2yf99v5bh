@@ -1,4 +1,5 @@
 /// <reference path="../pb_data/types.d.ts" />
+// reimplantado em 02/12 (a implantação anterior caiu no meio)
 /**
  * SUSPENDER QUEM SAI DA EMPRESA (CA-3-34, 04/11).
  *

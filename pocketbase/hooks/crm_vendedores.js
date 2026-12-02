@@ -1,4 +1,5 @@
 /// <reference path="../pb_data/types.d.ts" />
+// reimplantado em 02/12 (a implantação anterior caiu no meio)
 /**
  * VENDEDORES PARA "TROCAR VENDEDOR" NO CRM (17/11, call com a Anézia).
  *

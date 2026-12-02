@@ -1,4 +1,5 @@
 /// <reference path="../pb_data/types.d.ts" />
+// reimplantado em 02/12 (a implantação anterior caiu no meio)
 /**
  * CLIENTES PARA RECONTATAR — CA-3-47 / RN-139 (SPEC-3-009, 05/11).
  *
