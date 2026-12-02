@@ -789,6 +789,15 @@ export default function Conversas() {
           </span>
         </div>
         {/* 30/11: filtro por etiqueta (só aparece quando a empresa tem etiquetas) */}
+        {/* 02/12: catálogo vazio escondia a linha e ninguém achava as etiquetas
+            (0 criadas até 02/12). Agora quem pode marcar vê a linha e a dica. */}
+        {etiquetas.length === 0 && podeMarcar && (
+          <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+            <Tag className="h-3.5 w-3.5" aria-hidden="true" />
+            Etiquetas: abra uma conversa e toque em <strong>Etiquetas</strong> para criar a primeira
+            (ex.: Orçamento enviado, Retornar amanhã). Depois é só filtrar por aqui.
+          </div>
+        )}
         {etiquetas.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="mr-1 text-xs text-muted-foreground">Etiqueta:</span>

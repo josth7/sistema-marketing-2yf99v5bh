@@ -371,23 +371,32 @@ cronAdd('wa_avisos_retidos', '*/3 * * * *', () => {
       const cx = p[0]
       const dest = p[1] || ''
       if (cx === '' || dest.length < 8) continue
-      var aberta = false
+      // 02/12 (pedido do Rodrigo): com modelo aprovado na central, o aviso
+      // guardado sai PELO MODELO — não espera mais o "bom dia" do vendedor.
+      var modeloCx = ''
       try {
-        const ms = $app.findRecordsByFilter(
-          'whatsapp_mensagens',
-          "conexao='" +
-            cx +
-            "' && direcao='entrada' && contato_telefone~'" +
-            dest.slice(-8) +
-            "' && created>='" +
-            desde24 +
-            "'",
-          '',
-          1,
-          0,
+        modeloCx = String(
+          $app.findRecordById('whatsapp_conexoes', cx).get('modelo_aviso_vendedor') || '',
         )
-        aberta = !!(ms && ms.length > 0)
-      } catch (e2) {}
+      } catch (eMc) {}
+      var aberta = modeloCx !== ''
+      if (!aberta)
+        try {
+          const ms = $app.findRecordsByFilter(
+            'whatsapp_mensagens',
+            "conexao='" +
+              cx +
+              "' && direcao='entrada' && contato_telefone~'" +
+              dest.slice(-8) +
+              "' && created>='" +
+              desde24 +
+              "'",
+            '',
+            1,
+            0,
+          )
+          aberta = !!(ms && ms.length > 0)
+        } catch (e2) {}
       if (!aberta) {
         aguardando += grupos[k].length
         continue
@@ -434,6 +443,76 @@ cronAdd('wa_avisos_retidos', '*/3 * * * *', () => {
             r.set('estado', 'erro_definitivo')
             r.set('ultimo_erro', 'encerrado ao soltar: ' + motivoFim)
           } else {
+            // 02/12: sem janela e com modelo → vira envio por modelo, com as
+            // 5 variáveis na ordem do modelo: vendedor, cliente, telefone,
+            // assunto, link para chamar o cliente
+            if (modeloCx !== '' && String(r.get('modo') || '') !== 'modelo') {
+              var primV = 'vendedor'
+              try {
+                const cxV = $app.findRecordsByFilter(
+                  'whatsapp_conexoes',
+                  "papel='vendedor' && ativo=true && fixture=false && numero~'" +
+                    dest.slice(-8) +
+                    "'",
+                  '',
+                  1,
+                  0,
+                )
+                if (cxV.length > 0) {
+                  var nomeV = String(cxV[0].get('vendedor_nome_publico') || '').trim()
+                  if (nomeV === '') {
+                    try {
+                      nomeV = String(
+                        $app
+                          .findRecordById('users', String(cxV[0].get('vendedor_user') || ''))
+                          .get('name') || '',
+                      )
+                    } catch (eUv) {}
+                  }
+                  if (nomeV.trim() !== '') primV = nomeV.trim().split(/\s+/)[0]
+                }
+              } catch (eCv) {}
+              var nomeC = 'Cliente'
+              var dC = ''
+              var assunto = 'veja a conversa no sistema'
+              try {
+                const ldM = $app.findRecordById('crm_leads', leadId)
+                nomeC = String(ldM.get('nome') || '').trim() || 'Cliente'
+                dC = String(ldM.get('telefone') || '').replace(/\D/g, '')
+                const resM = String(ldM.get('ia_resumo') || '')
+                  .replace(/\s+/g, ' ')
+                  .trim()
+                if (resM !== '') assunto = resM.slice(0, 180)
+              } catch (eLm) {}
+              if (dC !== '' && dC.indexOf('55') !== 0 && (dC.length === 10 || dC.length === 11))
+                dC = '55' + dC
+              const telM =
+                dC.length === 13
+                  ? '(' + dC.slice(2, 4) + ') ' + dC.slice(4, 9) + '-' + dC.slice(9)
+                  : dC.length === 12
+                    ? '(' + dC.slice(2, 4) + ') ' + dC.slice(4, 8) + '-' + dC.slice(8)
+                    : dC
+              var primC = nomeC.split(/\s+/)[0] || ''
+              if (/\d/.test(primC) || primC === 'Cliente') primC = ''
+              const msgC =
+                'Oi' +
+                (primC !== '' ? ' ' + primC : '') +
+                '! Aqui é ' +
+                primV +
+                ' da Haisan. Recebi seu contato pelo nosso atendimento, como posso te ajudar?'
+              const linkM =
+                dC !== ''
+                  ? 'https://wa.me/' + dC + '?text=' + encodeURIComponent(msgC)
+                  : 'veja no sistema'
+              r.set('modo', 'modelo')
+              r.set('modelo_nome', modeloCx)
+              r.set(
+                'legenda',
+                [primV, nomeC, telM || 'sem telefone', assunto, linkM]
+                  .map((v) => String(v || '').replace(/\|/g, '/'))
+                  .join('|'),
+              )
+            }
             r.set('estado', 'pendente')
             r.set('tentativas', 0)
             n++

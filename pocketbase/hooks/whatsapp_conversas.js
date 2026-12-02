@@ -476,6 +476,23 @@ routerAdd(
           if (!(q > 0)) return -1
           return Math.round((new Date().getTime() - q) / 60000)
         })(),
+        // 02/12 (pedido do Rodrigo): marcas para decidir "sem resposta" pela
+        // LINHA do cliente (todas as conversas dele), não por conversa. Saem
+        // da resposta antes de ir para a tela.
+        _cli: (function () {
+          if (String(c.get('ultimo_autor') || '') !== 'cliente') return 0
+          const q = new Date(String(c.get('ultima_mensagem_em') || '').replace(' ', 'T')).getTime()
+          return q > 0 ? q : 0
+        })(),
+        _nossa: (function () {
+          if (String(c.get('ultimo_autor') || '') === 'cliente') return 0
+          const q = new Date(String(c.get('ultima_mensagem_em') || '').replace(' ', 'T')).getTime()
+          return q > 0 ? q : 0
+        })(),
+        _resolv: (function () {
+          const q = new Date(String(c.get('resolvida_em') || '').replace(' ', 'T')).getTime()
+          return q > 0 ? q : 0
+        })(),
       })
     }
     // CA-3-70 (05/11) — MAIS RECENTE SEMPRE NO TOPO, em todas as visões.
@@ -543,15 +560,34 @@ routerAdd(
         ja.espera_min = it.espera_min
         if (!ja.lead) ja.lead = it.lead
       }
-      // se QUALQUER conversa do cliente está esperando, a linha está
-      if (it.nao_lida === true) {
-        ja.nao_lida = true
-        const e1 = Number(ja.espera_min)
-        const e2 = Number(it.espera_min)
-        if (!(e1 >= 0) || (e2 >= 0 && e2 > e1)) ja.espera_min = it.espera_min
-      }
+      // 02/12: guarda, na linha, a última mensagem do cliente, a nossa e a
+      // marcação "Resolvida" mais novas entre todas as conversas dele
+      if (Number(it._cli || 0) > Number(ja._cli || 0)) ja._cli = it._cli
+      if (Number(it._nossa || 0) > Number(ja._nossa || 0)) ja._nossa = it._nossa
+      if (Number(it._resolv || 0) > Number(ja._resolv || 0)) ja._resolv = it._resolv
     }
     if (agrupar) itens = juntados
+
+    // ===== 02/12 (pedido do Rodrigo): VENDEDOR RESPONDEU = RESPONDIDO =====
+    // Antes: "se QUALQUER conversa do cliente está esperando, a linha está".
+    // O cliente chegava pela central, o vendedor respondia pelo PRÓPRIO
+    // número e a conversa da central continuava com o cliente por último —
+    // a linha ficava "sem resposta" para sempre (140 clientes em 02/12) e o
+    // filtro "Só sem resposta" enchia de gente já atendida. O botão
+    // "Resolvida" da lista de esperando também era ignorado aqui (50 casos).
+    // Agora: está esperando só quem mandou mensagem DEPOIS da nossa última
+    // resposta em QUALQUER número e depois do "Resolvida".
+    for (const itL of itens) {
+      const uCli = Number(itL._cli || 0)
+      const uNossa = Number(itL._nossa || 0)
+      const uRes = Number(itL._resolv || 0)
+      const esperando = uCli > 0 && uCli > uNossa && uCli > uRes
+      itL.nao_lida = esperando
+      itL.espera_min = esperando ? Math.round((new Date().getTime() - uCli) / 60000) : -1
+      delete itL._cli
+      delete itL._nossa
+      delete itL._resolv
+    }
 
     // 30/11 (pedido da Sabrina, 25/11): ETIQUETAS da linha. Junta as etiquetas
     // de todas as conversas do cliente (`conversas` da linha). Só da empresa
