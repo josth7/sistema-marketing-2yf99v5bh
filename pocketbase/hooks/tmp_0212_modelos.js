@@ -11,6 +11,63 @@ routerAdd('GET', '/backend/v1/tmp/diag-0212', (e) => {
     return e.json(404, { ok: false })
   }
   const out = { ok: true }
+  // ---------- pedir à Meta o modelo do aviso ao vendedor (autorizado pelo Rodrigo, 02/12) ----------
+  const criar = String(e.request.url.query().get('criar') || '')
+  if (criar === 'aviso_atendimento_vendedor') {
+    try {
+      const cenC = $app.findRecordsByFilter(
+        'whatsapp_conexoes',
+        "papel='central' && ativo=true && fixture=false",
+        '',
+        1,
+        0,
+      )[0]
+      var chC = ''
+      try {
+        chC = String($secrets.get(String(cenC.get('nome_segredo_chave') || '')) || '')
+      } catch (eKc) {}
+      const corpoM = {
+        name: criar,
+        category: 'UTILITY',
+        language: 'pt_BR',
+        bodyText:
+          'Olá, {{1}}! Um novo atendimento foi passado para você.\n\n' +
+          'Cliente: {{2}}\nTelefone: {{3}}\nAssunto: {{4}}\n\n' +
+          'Para chamar o cliente agora: {{5}}\n\n' +
+          'Aviso automático do atendimento Haisan.',
+        bodyExamples: [
+          'Fábio',
+          'Maria Souza',
+          '(41) 99999-0000',
+          'quer orçamento de cadeiras para escritório',
+          'https://wa.me/5541999990000',
+        ],
+      }
+      const rC = $http.send({
+        url:
+          'https://api.d-api.cloud/api/v1/connections/cloud-api/' +
+          encodeURIComponent(String(cenC.get('session_id') || '')) +
+          '/templates',
+        method: 'POST',
+        headers: {
+          Authorization: chC,
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(corpoM),
+        timeout: 30,
+      })
+      var bC = rC.body
+      if (Array.isArray(bC)) bC = String.fromCharCode.apply(null, bC)
+      return e.json(200, {
+        criar: criar,
+        http: rC.statusCode,
+        resp: String(bC || '').slice(0, 800),
+      })
+    } catch (eCr) {
+      return e.json(200, { criar: criar, erro: String(eCr).slice(0, 300) })
+    }
+  }
   try {
     const cen = $app.findRecordsByFilter(
       'whatsapp_conexoes',
