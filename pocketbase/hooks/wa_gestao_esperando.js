@@ -540,6 +540,60 @@ routerAdd(
       return e.json(404, { ok: false, erro: 'conversa não encontrada' })
     }
 
+    // ---------- 02/12/2026 (consultor): só conversa da empresa ativa ----------
+    // Antes qualquer conversa de qualquer empresa podia ser marcada pelo id.
+    // Dono (grant '*', e-mail da Anézia ou com "josth") marca em qualquer uma;
+    // os demais só na empresa ativa (registro antigo sem empresa também passa).
+    var empresaAtivaR = ''
+    var ehDonoR = false
+    try {
+      var pedidaR = String(e.request.header.get('X-Empresa') || '')
+      var empGrantR = []
+      for (const gR of $app.findRecordsByFilter(
+        $app.findCollectionByNameOrId('access_grants'),
+        "user_id='" + e.auth.id + "' && revoked_at=''",
+        '',
+        60,
+        0,
+      )) {
+        var empGR = ''
+        try {
+          empGR = String(gR.get('empresa') || '')
+        } catch (eGR) {}
+        if (empGR !== '' && empGrantR.indexOf(empGR) < 0) empGrantR.push(empGR)
+        var saR = []
+        try {
+          var rawR = gR.get('scope_accounts')
+          saR =
+            Array.isArray(rawR) && rawR.length > 0 && typeof rawR[0] === 'number'
+              ? JSON.parse(String.fromCharCode.apply(null, rawR))
+              : typeof rawR === 'string'
+                ? JSON.parse(rawR)
+                : rawR || []
+        } catch (eSAR) {}
+        if (Array.isArray(saR) && saR.indexOf('*') >= 0) ehDonoR = true
+      }
+      var emR = ''
+      try {
+        emR = String(e.auth.getString('email') || '').toLowerCase()
+      } catch (eEmR) {}
+      if (emR === 'anezia@haisan.com.br' || emR.indexOf('josth') >= 0) ehDonoR = true
+      if (pedidaR !== '') {
+        if (!ehDonoR && empGrantR.indexOf(pedidaR) < 0) {
+          return e.json(403, { ok: false, erro: 'sem acesso a esta empresa' })
+        }
+        empresaAtivaR = pedidaR
+      } else if (empGrantR.length > 0) {
+        empresaAtivaR = empGrantR[0]
+      }
+    } catch (eEmpR) {}
+    if (!ehDonoR) {
+      const empConvR = String(cv.get('empresa') || '')
+      if (empConvR !== '' && empConvR !== empresaAtivaR) {
+        return e.json(404, { ok: false, erro: 'conversa não encontrada' })
+      }
+    }
+
     try {
       cv.set('resolvida_em', new Date().toISOString())
       cv.set('resolvida_por', e.auth.id)

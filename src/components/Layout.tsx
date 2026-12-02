@@ -34,10 +34,12 @@ import {
   Target,
   Circle,
   Route,
+  HelpCircle,
 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { VERSAO_SISTEMA } from '@/lib/versao'
 import { SeletorEmpresa } from '@/components/base/seletor-empresa'
+import { TourGuiado } from '@/components/base/tour-guiado'
 import { Dica } from '@/components/base/dica'
 import type { Sessao } from '@/App'
 
@@ -93,6 +95,7 @@ const ICONES: Record<string, typeof BarChart3> = {
   '/conversoes': Target,
   '/rotas-captura': Route,
   '/minha-senha': KeyRound,
+  '/ajuda': HelpCircle,
 }
 
 // Uma frase curta embaixo de cada módulo, para a pessoa saber o que tem lá
@@ -120,6 +123,7 @@ const DESCRICOES: Record<string, string> = {
   '/atendimento': 'Como o robô responde',
   '/acessos': 'Quem entra e o que pode ver',
   '/admin': 'Ajustes gerais do sistema',
+  '/ajuda': 'Como usar o sistema e o tour',
 }
 
 // RN-202: um ícone por categoria
@@ -150,7 +154,12 @@ export default function Layout({ sessao }: { sessao: Sessao }) {
   const [painelSobreposto, setPainelSobreposto] = useState(false)
 
   // Minha senha todo mundo tem; o resto vem do servidor
-  const itens = [...sessao.menu, { para: '/minha-senha', rotulo: 'Minha senha' }]
+  // 02/12: Ajuda (manual + tour) também é de todo mundo
+  const itens = [
+    ...sessao.menu,
+    { para: '/minha-senha', rotulo: 'Minha senha' },
+    { para: '/ajuda', rotulo: 'Ajuda' },
+  ]
 
   const grupoMenu = ORDEM_CATEGORIAS.map((cat) => ({
     categoria: cat,
@@ -391,6 +400,7 @@ export default function Layout({ sessao }: { sessao: Sessao }) {
           <span className="truncate text-sm font-semibold">Sistema Marketing</span>
         </header>
 
+        <TourGuiado userId={sessao.user.id} nome={sessao.user.nome} menu={sessao.menu} />
         <main className="flex min-w-0 flex-1 flex-col">
           <Outlet />
         </main>

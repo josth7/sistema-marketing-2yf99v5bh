@@ -48,6 +48,10 @@ routerAdd(
     // ---------- permissão e escopo ----------
     var temRead = false
     var temTudo = false
+    // 02/12/2026 (consultor): empresas dos grants de gestão (management) e se
+    // a pessoa tem escopo '*' — gestão de uma empresa não vê a outra
+    var mgmtEmpRc = []
+    var estrelaRc = false
     try {
       const meus = app.findRecordsByFilter(
         app.findCollectionByNameOrId('access_grants'),
@@ -66,12 +70,16 @@ routerAdd(
         if (String(g.get('role') || '') === 'management') {
           temRead = true
           temTudo = true
+          mgmtEmpRc.push(String(g.get('empresa') || ''))
         }
         const a = lerL(g.get('actions'))
         if (a.indexOf('read_leads') < 0) continue
         temRead = true
         const sc = lerL(g.get('scope_accounts'))
-        if (Array.isArray(sc) && sc.indexOf('*') >= 0) temTudo = true
+        if (Array.isArray(sc) && sc.indexOf('*') >= 0) {
+          temTudo = true
+          estrelaRc = true
+        }
       }
     } catch (e0) {}
     if (!temRead) return e.json(403, { ok: false, erro: 'sem permissão para ver leads' })
@@ -170,6 +178,14 @@ routerAdd(
         if (esE5.length > 0) empresaAtiva = esE5[0].id
       }
     } catch (eEmpE5) {}
+
+    // ---------- 02/12/2026 (consultor): gestão só na empresa dela ----------
+    // O cargo management dava "vê todos" mesmo quando o grant de gestão era de
+    // outra empresa. Agora só vale se o grant de gestão é da empresa ativa
+    // (grant antigo sem empresa continua valendo); escopo '*' (dono) segue igual.
+    if (temTudo && !estrelaRc) {
+      if (mgmtEmpRc.indexOf(empresaAtiva) < 0 && mgmtEmpRc.indexOf('') < 0) temTudo = false
+    }
 
     // ---------- leads ----------
     var leads = []
@@ -344,6 +360,10 @@ routerAdd(
 
     var temTudo = false
     var temRead = false
+    // 02/12/2026 (consultor): empresas dos grants (gestão e todos) e escopo '*'
+    var mgmtEmpC = []
+    var empGrantC = []
+    var estrelaC = false
     try {
       const meus = app.findRecordsByFilter(
         app.findCollectionByNameOrId('access_grants'),
@@ -358,14 +378,20 @@ routerAdd(
         if (de !== '' && de.slice(0, 10) > hoje) continue
         if (ate !== '' && ate.slice(0, 10) < hoje) continue
         // 18/11: cargo management é gestão (igual a wa_gestao_esperando.js)
+        const empGC = String(g.get('empresa') || '')
+        if (empGC !== '' && empGrantC.indexOf(empGC) < 0) empGrantC.push(empGC)
         if (String(g.get('role') || '') === 'management') {
           temRead = true
           temTudo = true
+          mgmtEmpC.push(empGC)
         }
         const a = lerA(g.get('actions'))
         if (a.indexOf('read_leads') >= 0) temRead = true
         const sc = lerA(g.get('scope_accounts'))
-        if (Array.isArray(sc) && sc.indexOf('*') >= 0) temTudo = true
+        if (Array.isArray(sc) && sc.indexOf('*') >= 0) {
+          temTudo = true
+          estrelaC = true
+        }
       }
     } catch (e0) {}
     if (!temRead) return e.json(403, { ok: false, erro: 'sem permissão' })
@@ -382,6 +408,31 @@ routerAdd(
       lead = app.findRecordById('crm_leads', id)
     } catch (e1) {
       return e.json(404, { ok: false, erro: 'lead não encontrado' })
+    }
+
+    // ---------- 02/12/2026 (consultor): lead tem de ser da empresa ativa ----------
+    // Antes a gestão marcava pelo id qualquer lead, de qualquer empresa. Quem
+    // tem escopo '*' (dono) segue marcando em qualquer uma.
+    if (!estrelaC) {
+      var empresaAtivaC = ''
+      try {
+        const pedidaC = String(e.request.header.get('X-Empresa') || '')
+        if (pedidaC !== '') {
+          if (empGrantC.indexOf(pedidaC) < 0) {
+            return e.json(403, { ok: false, erro: 'sem acesso a esta empresa' })
+          }
+          empresaAtivaC = pedidaC
+        } else if (empGrantC.length > 0) {
+          empresaAtivaC = empGrantC[0]
+        }
+      } catch (eEmpC) {}
+      const empLeadC = String(lead.get('empresa') || '')
+      if (empLeadC !== '' && empLeadC !== empresaAtivaC) {
+        return e.json(404, { ok: false, erro: 'lead não encontrado' })
+      }
+      if (temTudo && mgmtEmpC.indexOf(empresaAtivaC) < 0 && mgmtEmpC.indexOf('') < 0) {
+        temTudo = false
+      }
     }
 
     // vendedor só marca o próprio lead

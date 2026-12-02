@@ -30,6 +30,7 @@ import Conversas from './pages/Conversas'
 import Atendimento from './pages/Atendimento'
 import Acessos from './pages/Acessos'
 import MinhaSenha from './pages/MinhaSenha'
+import Ajuda from './pages/Ajuda'
 import Login from './pages/Login'
 import NotFound from './pages/NotFound'
 import Layout from './components/Layout'
@@ -133,6 +134,7 @@ const App = () => {
             <Route path="/atendimento" element={<Atendimento />} />
             <Route path="/acessos" element={<Acessos />} />
             <Route path="/minha-senha" element={<MinhaSenha />} />
+            <Route path="/ajuda" element={<Ajuda />} />
             {/* ADD ALL CUSTOM ROUTES MUST BE ADDED HERE */}
             <Route path="*" element={<NotFound />} />
           </Route>

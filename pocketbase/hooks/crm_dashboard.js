@@ -139,7 +139,8 @@ routerAdd(
     if (!temRead) {
       return e.json(403, { ok: false, erro: 'sem permissão para ver o dashboard (read_leads)' })
     }
-    const ehFixture = String(e.auth.email || '').indexOf('.fixture.') >= 0
+    // 02/12/2026 (consultor): e.auth.email é o método no JSVM; getString lê o texto
+    const ehFixture = String(e.auth.getString('email') || '').indexOf('.fixture.') >= 0
     const colL = $app.findCollectionByNameOrId('crm_leads')
     const leads = $app.findRecordsByFilter(
       colL,

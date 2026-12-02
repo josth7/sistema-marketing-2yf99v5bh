@@ -138,7 +138,8 @@ routerAdd(
     return e.json(200, {
       ok: true,
       v: 'me-v2',
-      user: { id: e.auth.id, email: e.auth.email },
+      // 02/12/2026 (consultor): e.auth.email é o método no JSVM; getString lê o texto
+      user: { id: e.auth.id, email: e.auth.getString('email') },
       grants: itens,
       escopo: { contas: contas, canais: canais },
     })

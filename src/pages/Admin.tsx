@@ -14,6 +14,7 @@ import {
 } from '@/components/base/estados'
 import { CabecalhoTela } from '@/components/base/visual'
 import { usePode } from '@/lib/marketing/permissoes'
+import { ConexaoMcp } from '@/components/base/conexao-mcp'
 
 /**
  * Administração — avisos liga/desliga (CA-3-48, SPEC-3-010, 06/11).
@@ -482,6 +483,8 @@ export default function Admin() {
       <InterruptorAgencia />
 
       <AvisoSemAtendimento />
+
+      <ConexaoMcp />
 
       {aviso && (
         <div className="rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">

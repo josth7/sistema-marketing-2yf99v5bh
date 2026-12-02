@@ -545,6 +545,46 @@ routerAdd(
     const alvoId = String(e.request.pathValue('id') || '')
     if (alvoId === '') return e.json(400, { ok: false, erro: 'pessoa não informada' })
 
+    // ---------- 02/12/2026 (consultor): trava de dono e de empresa ----------
+    // Sem isto, qualquer pessoa com manage_access trocava a senha de um dono (ou
+    // de alguém de outra empresa) e entrava na conta dele. Dono = e-mail da
+    // Anézia, e-mail com "josth" ou grant ativo com escopo '*'.
+    var alvoDonoS = false
+    var alvoNaEmpresaS = false
+    try {
+      const uAlvoS = app.findRecordById('users', alvoId)
+      const emAlvoS = String(uAlvoS.get('email') || '').toLowerCase()
+      if (emAlvoS === 'anezia@haisan.com.br' || emAlvoS.indexOf('josth') >= 0) alvoDonoS = true
+    } catch (eUS) {
+      return e.json(404, { ok: false, erro: 'pessoa não encontrada' })
+    }
+    try {
+      for (const gS of app.findRecordsByFilter(
+        app.findCollectionByNameOrId('access_grants'),
+        "user_id='" + alvoId.replace(/'/g, '') + "' && revoked_at=''",
+        '',
+        50,
+        0,
+      )) {
+        const scS = lerLista2(gS.get('scope_accounts'))
+        if (Array.isArray(scS) && scS.indexOf('*') >= 0) alvoDonoS = true
+        if (empresaAtiva !== '' && String(gS.get('empresa') || '') === empresaAtiva)
+          alvoNaEmpresaS = true
+      }
+    } catch (eGS) {}
+    var emSouS = ''
+    try {
+      emSouS = String(e.auth.getString('email') || '').toLowerCase()
+    } catch (eES) {}
+    const souDonoS =
+      ehDonoW === true || emSouS === 'anezia@haisan.com.br' || emSouS.indexOf('josth') >= 0
+    if (alvoDonoS && !souDonoS) {
+      return e.json(403, { ok: false, erro: 'só um dono pode alterar a conta de outro dono' })
+    }
+    if (!souDonoS && !alvoNaEmpresaS) {
+      return e.json(404, { ok: false, erro: 'pessoa não encontrada nesta empresa' })
+    }
+
     var body = {}
     try {
       body = e.requestInfo().body || {}

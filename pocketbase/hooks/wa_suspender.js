@@ -127,6 +127,39 @@ routerAdd(
       return e.json(403, { ok: false, erro: 'não é possível suspender o seu próprio acesso' })
     }
 
+    // ---------- 02/12/2026 (consultor): trava de dono e de empresa ----------
+    // Suspender troca a senha e revoga os grants: sem isto, qualquer pessoa com
+    // manage_access derrubava um dono ou alguém de outra empresa. Dono = e-mail
+    // da Anézia, e-mail com "josth" ou grant ativo com escopo '*'.
+    var alvoDonoSu = false
+    var alvoNaEmpresaSu = false
+    try {
+      const uAlvoSu = app.findRecordById('users', alvoId)
+      const emAlvoSu = String(uAlvoSu.get('email') || '').toLowerCase()
+      if (emAlvoSu === 'anezia@haisan.com.br' || emAlvoSu.indexOf('josth') >= 0) alvoDonoSu = true
+    } catch (eUSu) {
+      return e.json(404, { ok: false, erro: 'pessoa não encontrada' })
+    }
+    for (const gSu of todosGrants) {
+      if (String(gSu.get('user_id')) !== alvoId) continue
+      const scSu = lerLista(gSu.get('scope_accounts'))
+      if (Array.isArray(scSu) && scSu.indexOf('*') >= 0) alvoDonoSu = true
+      if (empresaAtiva !== '' && String(gSu.get('empresa') || '') === empresaAtiva)
+        alvoNaEmpresaSu = true
+    }
+    var emSouSu = ''
+    try {
+      emSouSu = String(e.auth.getString('email') || '').toLowerCase()
+    } catch (eESu) {}
+    const souDonoSu =
+      ehDonoW === true || emSouSu === 'anezia@haisan.com.br' || emSouSu.indexOf('josth') >= 0
+    if (alvoDonoSu && !souDonoSu) {
+      return e.json(403, { ok: false, erro: 'só um dono pode suspender outro dono' })
+    }
+    if (!souDonoSu && !alvoNaEmpresaSu) {
+      return e.json(404, { ok: false, erro: 'pessoa não encontrada nesta empresa' })
+    }
+
     // ---------- TRAVA: não deixa o sistema sem administrador ----------
     var outrosAdmins = 0
     for (const g of todosGrants) {
@@ -417,6 +450,49 @@ routerAdd(
     if (!souAdmin) return e.json(403, { ok: false, erro: 'só quem tem manage_access' })
 
     const alvoId = String(e.request.pathValue('id') || '')
+    if (alvoId === '') return e.json(400, { ok: false, erro: 'pessoa não informada' })
+
+    // ---------- 02/12/2026 (consultor): trava de dono e de empresa ----------
+    // Reativar define uma senha: sem isto, qualquer pessoa com manage_access
+    // tomava a conta de um dono ou de alguém de outra empresa. Quem está
+    // suspenso não tem grant ativo, então aqui vale também o grant REVOGADO
+    // (é ele que a rota devolve logo abaixo).
+    var alvoDonoR = false
+    var alvoNaEmpresaR = false
+    try {
+      const uAlvoR = app.findRecordById('users', alvoId)
+      const emAlvoR = String(uAlvoR.get('email') || '').toLowerCase()
+      if (emAlvoR === 'anezia@haisan.com.br' || emAlvoR.indexOf('josth') >= 0) alvoDonoR = true
+    } catch (eUR) {
+      return e.json(404, { ok: false, erro: 'pessoa não encontrada' })
+    }
+    try {
+      for (const gR of app.findRecordsByFilter(
+        app.findCollectionByNameOrId('access_grants'),
+        "user_id='" + alvoId.replace(/'/g, '') + "'",
+        '',
+        50,
+        0,
+      )) {
+        const scR = lerListaR(gR.get('scope_accounts'))
+        if (Array.isArray(scR) && scR.indexOf('*') >= 0) alvoDonoR = true
+        if (empresaAtiva !== '' && String(gR.get('empresa') || '') === empresaAtiva)
+          alvoNaEmpresaR = true
+      }
+    } catch (eGR) {}
+    var emSouR = ''
+    try {
+      emSouR = String(e.auth.getString('email') || '').toLowerCase()
+    } catch (eER) {}
+    const souDonoR =
+      ehDonoW === true || emSouR === 'anezia@haisan.com.br' || emSouR.indexOf('josth') >= 0
+    if (alvoDonoR && !souDonoR) {
+      return e.json(403, { ok: false, erro: 'só um dono pode reativar outro dono' })
+    }
+    if (!souDonoR && !alvoNaEmpresaR) {
+      return e.json(404, { ok: false, erro: 'pessoa não encontrada nesta empresa' })
+    }
+
     var body = {}
     try {
       body = e.requestInfo().body || {}

@@ -13,11 +13,59 @@ routerAdd(
   '/backend/v1/crm/vendedores',
   (e) => {
     if (!e.auth) return e.json(401, { ok: false, erro: 'autenticação obrigatória' })
+    // ---------- 02/12/2026 (consultor): só vendedores da empresa ativa ----------
+    // Antes a lista trazia os vendedores das duas empresas. Mesma regra de
+    // empresa ativa das outras rotas (CA-3-88): X-Empresa conferido com os
+    // grants; dono (escopo '*') pode pedir qualquer empresa.
+    var empresaAtiva = ''
+    try {
+      var pedidaV = String(e.request.header.get('X-Empresa') || '')
+      var empGrantV = []
+      var ehDonoV = false
+      for (const gV of $app.findRecordsByFilter(
+        $app.findCollectionByNameOrId('access_grants'),
+        "user_id='" + e.auth.id + "' && revoked_at=''",
+        '',
+        60,
+        0,
+      )) {
+        var empGV = ''
+        try {
+          empGV = String(gV.get('empresa') || '')
+        } catch (eGV) {}
+        if (empGV !== '' && empGrantV.indexOf(empGV) < 0) empGrantV.push(empGV)
+        var saV = []
+        try {
+          var rawV = gV.get('scope_accounts')
+          saV =
+            Array.isArray(rawV) && rawV.length > 0 && typeof rawV[0] === 'number'
+              ? JSON.parse(String.fromCharCode.apply(null, rawV))
+              : typeof rawV === 'string'
+                ? JSON.parse(rawV)
+                : rawV || []
+        } catch (eSAV) {}
+        if (Array.isArray(saV) && saV.indexOf('*') >= 0) ehDonoV = true
+      }
+      if (pedidaV !== '') {
+        if (!ehDonoV && empGrantV.indexOf(pedidaV) < 0) {
+          return e.json(403, { ok: false, erro: 'sem acesso a esta empresa' })
+        }
+        empresaAtiva = pedidaV
+      } else if (empGrantV.length > 0) {
+        empresaAtiva = empGrantV[0]
+      } else {
+        const esV = $app.findRecordsByFilter('empresas', 'ativa=true', '', 1, 0)
+        if (esV.length > 0) empresaAtiva = esV[0].id
+      }
+    } catch (eEmpV) {}
+    const filtroEmpresaV =
+      empresaAtiva !== '' ? " && empresa='" + String(empresaAtiva).replace(/'/g, '') + "'" : ''
+
     const itens = []
     try {
       const cxs = $app.findRecordsByFilter(
         'whatsapp_conexoes',
-        "papel='vendedor' && ativo=true && fixture=false",
+        "papel='vendedor' && ativo=true && fixture=false" + filtroEmpresaV,
         '',
         50,
         0,

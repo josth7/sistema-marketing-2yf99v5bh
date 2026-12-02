@@ -25,6 +25,7 @@ import {
   type ItemManual,
 } from '@/lib/marketing/instrumentacao'
 import { usePode } from '@/lib/marketing/permissoes'
+import { GeradorUtm } from '@/components/base/gerador-utm'
 
 const COR_ESTADO: Record<string, string> = {
   verde: 'bg-emerald-100 text-emerald-800 border-emerald-300',
@@ -338,6 +339,11 @@ export default function RotasCaptura() {
           </Card>
         </div>
       )}
+
+      {/* 02/12: gerador de link com UTM (só monta o link no navegador) */}
+      <div className="mt-4">
+        <GeradorUtm />
+      </div>
 
       <Dialog open={!!marcando} onOpenChange={(v) => !v && setMarcando(null)}>
         <DialogContent>

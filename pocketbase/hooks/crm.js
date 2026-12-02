@@ -457,7 +457,8 @@ routerAdd(
         })
       }
     }
-    const ehFixture = String(e.auth.email || '').indexOf('.fixture.') >= 0
+    // 02/12/2026 (consultor): e.auth.email é o método no JSVM; getString lê o texto
+    const ehFixture = String(e.auth.getString('email') || '').indexOf('.fixture.') >= 0
     const rec = new Record(colL)
     rec.set('nome', nome.slice(0, 200))
     rec.set('telefone', telefone.slice(0, 40))
@@ -1448,7 +1449,8 @@ routerAdd(
     ]
     const colL = $app.findCollectionByNameOrId('crm_leads')
     const colEv = $app.findCollectionByNameOrId('crm_lead_events')
-    const ehFixture = String(e.auth.email || '').indexOf('.fixture.') >= 0
+    // 02/12/2026 (consultor): e.auth.email é o método no JSVM; getString lê o texto
+    const ehFixture = String(e.auth.getString('email') || '').indexOf('.fixture.') >= 0
     var criados = 0
     var duplicados = 0
     var invalidos = 0
@@ -1694,11 +1696,16 @@ routerAdd(
     if (!temRead) {
       return e.json(403, { ok: false, erro: 'sem permissão (read_leads)' })
     }
-    const ehFixture = String(e.auth.email || '').indexOf('.fixture.') >= 0
+    // 02/12/2026 (consultor): e.auth.email é o método no JSVM; getString lê o texto
+    const ehFixture = String(e.auth.getString('email') || '').indexOf('.fixture.') >= 0
+    // 02/12/2026 (consultor): a empresa ativa era calculada e não usada — o
+    // rodízio somava a carga e sugeria vendedor das duas empresas.
+    const filtroEmpresaRod =
+      empresaAtiva !== '' ? " && empresa='" + String(empresaAtiva).replace(/'/g, '') + "'" : ''
     const colL = $app.findCollectionByNameOrId('crm_leads')
     const leads = $app.findRecordsByFilter(
       colL,
-      'fixture=' + (ehFixture ? 'true' : 'false'),
+      'fixture=' + (ehFixture ? 'true' : 'false') + filtroEmpresaRod,
       '',
       2000,
       0,
@@ -1736,7 +1743,8 @@ routerAdd(
       try {
         const gs = $app.findRecordsByFilter(
           $app.findCollectionByNameOrId('access_grants'),
-          "user_id='" + u.id + "' && revoked_at=''",
+          // 02/12/2026 (consultor): só vendedor com grant na empresa ativa
+          "user_id='" + u.id + "' && revoked_at=''" + filtroEmpresaRod,
           '',
           20,
           0,
@@ -1849,7 +1857,11 @@ routerAdd(
     let canal = null
     const recsC = $app.findRecordsByFilter(colC, '', '', 1, 0)
     if (recsC && recsC.length > 0) canal = recsC[0]
-    const ehFixture = String(e.auth.email || '').indexOf('.fixture.') >= 0
+    // 02/12/2026 (consultor): e.auth.email é o método no JSVM; getString lê o texto
+    const ehFixture = String(e.auth.getString('email') || '').indexOf('.fixture.') >= 0
+    // 02/12/2026 (consultor): a fila mostrava conversões das duas empresas
+    const filtroEmpresaFila =
+      empresaAtiva !== '' ? " && empresa='" + String(empresaAtiva).replace(/'/g, '') + "'" : ''
 
     // ESCOPO (30/10): a fila mostrava TODAS as conversões pendentes para
     // qualquer usuário logado — o Fábio abria o CRM e via "Na fila 1 ·
@@ -1892,7 +1904,7 @@ routerAdd(
     const colConv = $app.findCollectionByNameOrId('conversion_events')
     const registros = $app.findRecordsByFilter(
       colConv,
-      'estado="pending" && fixture=' + (ehFixture ? 'true' : 'false'),
+      'estado="pending" && fixture=' + (ehFixture ? 'true' : 'false') + filtroEmpresaFila,
       '',
       200,
       0,
