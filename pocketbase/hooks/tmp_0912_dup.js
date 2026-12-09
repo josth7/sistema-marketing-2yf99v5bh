@@ -9,15 +9,24 @@
  * se ele tinha motivo: existe mensagem do cliente na central DEPOIS da
  * passagem ao vendedor e DEPOIS do aviso anterior, até o aviso? Se não,
  * é aviso repetido (o que a Anézia viu). Separa antes/depois da correção.
+ *
+ * Roda uma vez quando o servidor carrega e depois 1x por dia às 12:15 UTC
+ * (09:15 de Brasília) para provar o "depois". Ler no log com nível >= 4
+ * (linhas DUP0912). Virar stub após 2 ou 3 dias.
  */
 cronAdd('tmp_0912_dup', '* * * * *', () => {
-  const MARCA = 'tmp_0912_dup_v4'
   const CORRECAO = '2026-12-09 19:21:00' // hora (UTC) em que a correção entrou
+  var rodar = false
   try {
     const st = $app.store()
-    if (st.has(MARCA)) return
-    st.set(MARCA, true)
+    if (!st.has('tmp_0912_dup_v5')) {
+      st.set('tmp_0912_dup_v5', true)
+      rodar = true
+    }
   } catch (eSt) {}
+  const h = new Date().toISOString().slice(11, 16)
+  if (h === '12:15') rodar = true
+  if (!rodar) return
   const L = (s) => console.warn('DUP0912 ' + s)
   const ms = (v) => {
     const t = new Date(String(v || '').replace(' ', 'T')).getTime()
