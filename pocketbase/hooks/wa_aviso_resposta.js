@@ -209,23 +209,62 @@ cronAdd('wa_aviso_resposta', '*/2 * * * *', () => {
       // ---------- trava 15 min ----------
       const chave = 'aviso_resposta|' + tel
       var recente = false
+      // 09/12 (relato da Anézia: "aviso de lead novo em duplicidade"): hora do
+      // ÚLTIMO aviso deste cliente. Antes a busca pegava 5 avisos quaisquer
+      // (sem data) e a trava podia não ver o mais recente.
+      var ultimoAviso = 0
       try {
         const ant = app.findRecordsByFilter(
           colEnv,
           // CORRIGIDO (17/11): filtrava destino_telefone = telefone do CLIENTE,
           // mas o destino do aviso é o número do VENDEDOR — a trava de 15 min
           // nunca achava nada. A chave já carrega o telefone do cliente.
-          "dedupe_key~'" + chave + "|'",
+          "dedupe_key~'" + chave + "|' && created>='" + desde + "'",
           '',
-          5,
+          100,
           0,
         )
         for (const a of ant) {
-          const qa = new Date(String(a.get('created') || '')).getTime()
+          const qa = new Date(String(a.get('created') || '').replace(' ', 'T')).getTime()
           if (qa > 0 && agora - qa < 15 * 60000) recente = true
+          if (qa > ultimoAviso) ultimoAviso = qa
         }
       } catch (e6) {}
       if (recente) continue
+      // 09/12: mensagem ANTERIOR ao último aviso já foi avisada (o aviso cobre
+      // tudo o que o cliente mandou até ele). Sem isto, cada mensagem antiga
+      // das últimas 6h gerava um aviso novo a cada 15 min, até de madrugada.
+      if (ultimoAviso > 0 && q <= ultimoAviso) continue
+
+      // ---------- 09/12: resposta ao ROBÔ não é "respondeu na central" ----------
+      // O defeito: o cliente conversa com o robô (perguntas da triagem); quando
+      // o lead é passado ao vendedor, a conversa sai de `triagem` e este cron
+      // via essas respostas como "cliente respondeu na central". O vendedor
+      // recebia, no mesmo minuto do aviso de cliente novo, um SEGUNDO aviso pelo
+      // mesmo modelo ("O cliente X foi encaminhado para você") — parecia lead
+      // duplicado. Mensagem que chegou antes da passagem ao vendedor, ou que o
+      // robô já respondeu, já foi coberta pelo aviso de cliente novo.
+      var cobertaPeloRobo = false
+      try {
+        const cvT = app.findRecordsByFilter(
+          app.findCollectionByNameOrId('whatsapp_conversas'),
+          "conexao='" + cx + "' && contato_telefone='" + tel + "'",
+          '',
+          1,
+          0,
+        )
+        if (cvT && cvT.length > 0) {
+          const tTr = new Date(
+            String(cvT[0].get('transferida_em') || '').replace(' ', 'T'),
+          ).getTime()
+          const tIa = new Date(
+            String(cvT[0].get('ultima_resposta_ia_em') || '').replace(' ', 'T'),
+          ).getTime()
+          if (tTr > 0 && q <= tTr) cobertaPeloRobo = true
+          if (tIa > 0 && q <= tIa) cobertaPeloRobo = true
+        }
+      } catch (eRobo) {}
+      if (cobertaPeloRobo) continue
 
       // ---------- alguém da equipe respondeu depois? ----------
       var equipeRespondeu = false
@@ -239,7 +278,12 @@ cronAdd('wa_aviso_resposta', '*/2 * * * *', () => {
           0,
         )
         for (const s of saidas) {
-          const qs = new Date(String(s.get('enviada_em') || s.get('created') || '')).getTime()
+          // 09/12: a saída gravada pela fila (robô, aviso ao cliente) vem com
+          // `enviada_em` VAZIO. O campo de data volta como objeto (nunca falso),
+          // então o `|| created` não funcionava e a resposta do robô era
+          // ignorada. Agora: data inválida → usa `created`.
+          var qs = new Date(String(s.get('enviada_em') || '').replace(' ', 'T')).getTime()
+          if (!(qs > 0)) qs = new Date(String(s.get('created') || '').replace(' ', 'T')).getTime()
           if (qs > q) equipeRespondeu = true
         }
       } catch (e7) {}

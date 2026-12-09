@@ -1,222 +1,122 @@
 /// <reference path="../pb_data/types.d.ts" />
 /**
  * DIAGNÓSTICO SÓ DE LEITURA — aviso de lead em duplicidade (consultor, 09/12/2026).
- * Relato da Anézia (09/12): aviso de lead novo em duplicidade; a cada resposta
- * ao robô parece nascer um lead novo. Este cron NÃO grava nada nem envia nada:
- * só lê e escreve no log (telefone mascarado). Roda uma vez por carga do
- * servidor (marca em $app.store()). Vira stub depois.
+ * Relato da Anézia (09/12): aviso de lead novo em duplicidade. NÃO grava nem
+ * envia nada: só lê e escreve no log. Roda uma vez por carga do servidor
+ * (marca em $app.store()). Vira stub depois.
+ *
+ * Para cada aviso "cliente respondeu na central" (dedupe aviso_resposta|) diz
+ * se ele tinha motivo: existe mensagem do cliente na central DEPOIS da
+ * passagem ao vendedor e DEPOIS do aviso anterior, até o aviso? Se não,
+ * é aviso repetido (o que a Anézia viu). Separa antes/depois da correção.
  */
 cronAdd('tmp_0912_dup', '* * * * *', () => {
-  const MARCA = 'tmp_0912_dup_v3'
+  const MARCA = 'tmp_0912_dup_v4'
+  const CORRECAO = '2026-12-09 19:21:00' // hora (UTC) em que a correção entrou
   try {
     const st = $app.store()
     if (st.has(MARCA)) return
     st.set(MARCA, true)
   } catch (eSt) {}
   const L = (s) => console.warn('DUP0912 ' + s)
+  const ms = (v) => {
+    const t = new Date(String(v || '').replace(' ', 'T')).getTime()
+    return isNaN(t) ? 0 : t
+  }
   try {
     const agora = Date.now()
-    const isoD = (ms) => new Date(ms).toISOString().replace('T', ' ').slice(0, 19)
-    const hm = (v) => String(v || '').slice(5, 16)
-    // ---------- 1. centrais reais e o modelo do aviso ----------
-    const cens = $app.findRecordsByFilter(
-      'whatsapp_conexoes',
-      "papel='central' && ativo=true && fixture=false",
-      '',
-      10,
-      0,
-    )
-    for (const c of cens) {
-      const mod = String(c.get('modelo_aviso_vendedor') || '')
-      L('central ' + c.id + ' emp=' + String(c.get('empresa') || '') + ' modelo_aviso=' + mod)
-      if (mod === '') continue
-      try {
-        const n = String(c.get('nome_segredo_chave') || '')
-        const chave = n !== '' ? String($secrets.get(n) || '') : ''
-        const r1 = $http.send({
-          url:
-            'https://api.d-api.cloud/api/v1/connections/cloud-api/' +
-            encodeURIComponent(String(c.get('session_id') || '')) +
-            '/templates',
-          method: 'GET',
-          headers: { Authorization: chave, Accept: 'application/json' },
-          timeout: 25,
-        })
-        var b = r1.body
-        if (Array.isArray(b)) b = String.fromCharCode.apply(null, b)
-        var lista = []
-        try {
-          const j = JSON.parse(String(b || ''))
-          lista = j.data || j.templates || j
-          if (!Array.isArray(lista)) lista = []
-        } catch (eP) {}
-        for (const t of lista) {
-          if (String(t.name) !== mod) continue
-          var corpo = String(t.body || '')
-          try {
-            for (const cc of t.components || [])
-              if (String(cc.type || '').toUpperCase() === 'BODY') corpo = String(cc.text || '')
-          } catch (eC) {}
-          L(
-            '  texto do modelo ' +
-              mod +
-              ' [' +
-              String(t.status || '') +
-              ']: ' +
-              corpo.replace(/\s+/g, ' ').slice(0, 400),
-          )
-        }
-      } catch (eT) {
-        L('  erro modelos ' + String(eT).slice(0, 100))
-      }
-    }
-    // ---------- 2. avisos ao vendedor nas últimas 48h, por lead ----------
-    const envs = $app.findRecordsByFilter(
+    const isoD = (x) => new Date(x).toISOString().replace('T', ' ').slice(0, 19)
+    const tCorr = ms(CORRECAO)
+    const avs = $app.findRecordsByFilter(
       'whatsapp_envios',
-      "motivo='aviso_vendedor' && fixture=false && created>={:d}",
+      "motivo='aviso_vendedor' && fixture=false && dedupe_key~'aviso_resposta|' && created>={:d}",
       '',
       3000,
       0,
-      { d: isoD(agora - 48 * 3600000) },
+      { d: isoD(agora - 7 * 86400000) },
     )
-    const porLead = {}
-    const porTipo = {}
-    for (const v of envs) {
-      const lid = String(v.get('lead') || '')
-      const pref = String(v.get('dedupe_key') || '').split('|')[0]
-      const k2 = pref + '/' + String(v.get('estado') || '') + '/' + String(v.get('modo') || '')
-      porTipo[k2] = (porTipo[k2] || 0) + 1
-      if (!porLead[lid]) porLead[lid] = []
-      porLead[lid].push(v)
+    // agrupa por cliente (telefone da chave) e ordena no tempo
+    const porTel = {}
+    for (const a of avs) {
+      const tel = String(a.get('dedupe_key') || '').split('|')[1] || ''
+      if (!porTel[tel]) porTel[tel] = []
+      porTel[tel].push(a)
     }
-    L('avisos 48h = ' + envs.length + ' por tipo/estado/modo: ' + JSON.stringify(porTipo))
-    var leadsMulti = 0
-    var avisosModeloMulti = 0
-    const multi = []
-    for (const lid in porLead) {
-      // quantos sairam como MODELO (é o que o vendedor vê como "lead novo")
-      var nMod = 0
-      for (const v of porLead[lid])
-        if (String(v.get('modo')) === 'modelo' && String(v.get('estado')) === 'enviado') nMod++
-      if (porLead[lid].length >= 2) {
-        leadsMulti++
-        if (nMod >= 2) avisosModeloMulti++
-        multi.push({ lid: lid, n: porLead[lid].length, nMod: nMod })
+    const c = {
+      antes: { total: 0, sem_motivo: 0, junto_da_passagem: 0 },
+      depois: { total: 0, sem_motivo: 0, junto_da_passagem: 0 },
+    }
+    const exemplos = []
+    for (const tel in porTel) {
+      const lista = porTel[tel]
+        .slice()
+        .sort((x, y) => String(x.get('created')).localeCompare(String(y.get('created'))))
+      var anterior = 0
+      for (const a of lista) {
+        const tA = ms(a.get('created'))
+        const b = tA >= tCorr ? c.depois : c.antes
+        b.total++
+        const cx = String(a.get('conexao') || '')
+        var tTr = 0
+        try {
+          const cv = $app.findRecordsByFilter(
+            'whatsapp_conversas',
+            'conexao={:c} && contato_telefone={:t}',
+            '',
+            1,
+            0,
+            { c: cx, t: tel },
+          )
+          if (cv.length > 0) tTr = ms(cv[0].get('transferida_em'))
+        } catch (eCv) {}
+        if (tTr > 0 && tA >= tTr && tA - tTr < 5 * 60000) b.junto_da_passagem++
+        const piso = Math.max(tTr, anterior)
+        var temMotivo = false
+        try {
+          const ents = $app.findRecordsByFilter(
+            'whatsapp_mensagens',
+            "conexao={:c} && contato_telefone={:t} && direcao='entrada' && created>{:de} && created<={:ate}",
+            '',
+            5,
+            0,
+            { c: cx, t: tel, de: isoD(piso > 0 ? piso : tA - 6 * 3600000), ate: isoD(tA) },
+          )
+          temMotivo = ents.length > 0
+        } catch (eE) {}
+        if (!temMotivo) {
+          b.sem_motivo++
+          if (exemplos.length < 8)
+            exemplos.push(
+              String(a.get('created')).slice(5, 16) +
+                ' tel*' +
+                tel.slice(-4) +
+                (tTr > 0 ? ' passagem ' + isoD(tTr).slice(5, 16) : ' sem passagem'),
+            )
+        }
+        anterior = tA
       }
     }
     L(
-      'leads com 2+ avisos em 48h = ' +
-        leadsMulti +
-        ' | leads com 2+ avisos saidos como MODELO = ' +
-        avisosModeloMulti,
+      'avisos "respondeu na central" 7d: ' +
+        JSON.stringify(c) +
+        ' (corte da correcao ' +
+        CORRECAO +
+        ' UTC)',
     )
-    multi.sort((a, b) => b.n - a.n)
-    var mostr = 0
-    for (const m of multi) {
-      if (mostr >= 10) break
-      mostr++
-      var ld = null
-      try {
-        ld = $app.findRecordById('crm_leads', m.lid)
-      } catch (eL) {}
-      const tel = ld ? String(ld.get('telefone') || '').replace(/\D/g, '') : ''
-      const lin = []
-      const vs = porLead[m.lid]
-        .slice()
-        .sort((a, b) => String(a.get('created')).localeCompare(String(b.get('created'))))
-      for (const v of vs) {
-        lin.push(
-          hm(v.get('created')) +
-            ' ' +
-            String(v.get('dedupe_key') || '').split('|')[0] +
-            '/' +
-            String(v.get('estado') || '') +
-            '/' +
-            String(v.get('modo') || '') +
-            '/dest*' +
-            String(v.get('destino_telefone') || '').slice(-4),
-        )
-      }
-      L(
-        'LEAD ' +
-          m.lid +
-          ' tel*' +
-          tel.slice(-4) +
-          ' criado ' +
-          (ld ? hm(ld.get('created')) : '?') +
-          ' origem=' +
-          (ld ? String(ld.get('origem') || '') : '?') +
-          ' dono=' +
-          (ld && String(ld.get('owner_id') || '') !== '' ? 's' : 'n') +
-          ' :: ' +
-          lin.join(' ; '),
-      )
-      // conversas e mensagens do cliente nas 48h (só horários e autor)
-      if (tel.length >= 8) {
-        try {
-          const cvs = $app.findRecordsByFilter(
-            'whatsapp_conversas',
-            'contato_telefone~{:k}',
-            '',
-            10,
-            0,
-            { k: tel.slice(-8) },
-          )
-          const cp = []
-          for (const c of cvs)
-            cp.push(
-              String(c.get('conexao') || '').slice(-5) +
-                '/' +
-                String(c.get('estado') || '') +
-                '/lead=' +
-                (String(c.get('lead') || '') === m.lid ? 'mesmo' : String(c.get('lead') || '-')),
-            )
-          L('  conversas: ' + cp.join(' | '))
-          const ms = $app.findRecordsByFilter(
-            'whatsapp_mensagens',
-            'contato_telefone~{:k} && created>={:d}',
-            '',
-            200,
-            0,
-            { k: tel.slice(-8), d: isoD(agora - 48 * 3600000) },
-          )
-          const ml = []
-          const ord = ms
-            .slice()
-            .sort((a, b) => String(a.get('created')).localeCompare(String(b.get('created'))))
-          for (const x of ord)
-            ml.push(
-              hm(x.get('created')).slice(6) +
-                (String(x.get('direcao')) === 'entrada'
-                  ? 'C'
-                  : String(x.get('autor') || 's').slice(0, 3)) +
-                '@' +
-                String(x.get('conexao') || '').slice(-3),
-            )
-          L('  msgs: ' + ml.join(' ').slice(0, 900))
-        } catch (eM) {
-          L('  erro ' + String(eM).slice(0, 100))
-        }
-      }
-      // transferências do lead
-      try {
-        const trs = $app.findRecordsByFilter('whatsapp_transferencias', 'lead={:l}', '', 20, 0, {
-          l: m.lid,
-        })
-        const tl = []
-        for (const t of trs)
-          tl.push(
-            hm(t.get('created')) +
-              ' ' +
-              String(t.get('estado') || '') +
-              '/' +
-              String(t.get('origem_pedido') || '') +
-              '/' +
-              String(t.get('regra') || ''),
-          )
-        L('  transferencias: ' + tl.join(' ; '))
-      } catch (eTr) {}
+    L('exemplos sem motivo: ' + exemplos.join(' ; '))
+    // leads duplicados (mesmos 8 últimos dígitos), para a prova antes/depois
+    const leads = $app.findRecordsByFilter('crm_leads', 'fixture=false', '', 8000, 0)
+    const g = {}
+    var dup = 0
+    for (const l of leads) {
+      const k = String(l.get('telefone') || '')
+        .replace(/\D/g, '')
+        .slice(-8)
+      if (k.length < 8) continue
+      g[k] = (g[k] || 0) + 1
+      if (g[k] === 2) dup++
     }
+    L('leads reais = ' + leads.length + ' | telefones com 2+ leads = ' + dup)
     L('fim')
   } catch (e) {
     L('ERRO ' + String(e).slice(0, 200))
