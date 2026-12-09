@@ -7,13 +7,14 @@
  * Roda uma vez por carga do servidor (marca em $app.store()). Vira stub depois.
  */
 cronAdd('tmp_0912_dup', '* * * * *', () => {
-  const MARCA = 'tmp_0912_dup_v1'
+  const MARCA = 'tmp_0912_dup_v2'
   try {
     const st = $app.store()
     if (st.has(MARCA)) return
     st.set(MARCA, true)
   } catch (eSt) {}
-  const L = (s) => console.log('DUP0912 ' + s)
+  // warn: para achar no log filtrando nível >= 4 (o log tem milhares de linhas/min)
+  const L = (s) => console.warn('DUP0912 ' + s)
   try {
     const agora = Date.now()
     const isoD = (ms) => new Date(ms).toISOString().replace('T', ' ').slice(0, 19)
