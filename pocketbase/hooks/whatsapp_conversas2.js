@@ -164,6 +164,18 @@ routerAdd(
     ) {
       pode = true
     }
+    // 16/12: DONO DO LEAD manda em qualquer número (decisão do dono, 09/11).
+    // A LISTA já libera o dono do lead em qualquer conexão; esta rota só
+    // liberava quando o número era a central. Resultado: a conversa aparecia na
+    // lista do vendedor e dava 403 ao abrir (casos reais da Adriana: Barbearia
+    // TalentUs e Gr Log, leads dela em número de vendedor).
+    if (
+      lead &&
+      String(lead.get('owner_id') || '') !== '' &&
+      String(lead.get('owner_id') || '') === e.auth.id
+    ) {
+      pode = true
+    }
     // leitor explícito do sinal (fixture / caso especial)
     if (!pode) {
       try {
