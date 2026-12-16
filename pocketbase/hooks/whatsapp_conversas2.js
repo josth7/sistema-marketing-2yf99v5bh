@@ -226,7 +226,10 @@ routerAdd(
         try {
           cxIr = $app.findRecordById('whatsapp_conexoes', String(ir.get('conexao')))
         } catch (eCxIr) {}
-        convPorId[ir.id] = cxIr ? String(cxIr.get('nome_exibicao') || '') : ''
+        convPorId[ir.id] = {
+          conexao: String(ir.get('conexao')),
+          numero: cxIr ? String(cxIr.get('nome_exibicao') || '') : '',
+        }
         if (ir.id === conv.id) continue
         var libera = false
         if (temTudo || ehGestao) libera = true
@@ -256,7 +259,20 @@ routerAdd(
       // (o mesmo cliente tem 2 a 5 registros, um por número). Só entra a
       // mensagem de conversa que esta pessoa pode ver — sem isto, histórico de
       // outra conversa vazaria para dentro desta.
-      const convM = String(m.get('conversa') || '')
+      // 16/12 (correção de 16/12 15h): `whatsapp_mensagens` NÃO tem o campo
+      // `conversa` — o vínculo é `conexao` + `contato_telefone`. Ler
+      // `m.get('conversa')` devolvia vazio e a checagem de permissão passava
+      // reto em TODAS as mensagens: o histórico de outra conversa aparecia
+      // dentro desta, inclusive para quem não podia vê-la. Agora a mensagem é
+      // atribuída à conversa do MESMO telefone e da MESMA conexão.
+      const cxMsg = String(m.get('conexao') || '')
+      var convM = ''
+      for (const idT of Object.keys(convPorId)) {
+        if (convPorId[idT].conexao === cxMsg) {
+          convM = idT
+          break
+        }
+      }
       if (convM !== '' && convM !== conv.id && permitidas[convM] !== true) continue
       const apagada = String(m.get('apagada_em') || '') !== ''
       itens.push({
@@ -278,10 +294,9 @@ routerAdd(
         ordem_em: String(m.get('enviada_em') || '') || String(m.get('created') || ''),
         // de qual conversa veio (o cliente pode ter falado com a central e com
         // o vendedor): a tela marca o que NÃO é da conversa aberta
-        conversa_id: String(m.get('conversa') || ''),
-        outra_conversa:
-          String(m.get('conversa') || '') !== '' && String(m.get('conversa') || '') !== conv.id,
-        numero_nome: String(convPorId[String(m.get('conversa') || '')] || ''),
+        conversa_id: convM,
+        outra_conversa: convM !== '' && convM !== conv.id,
+        numero_nome: String(convPorId[convM] ? convPorId[convM].numero : ''),
         editada_em: String(m.get('editada_em') || ''),
         apagada: apagada,
       })
