@@ -200,17 +200,64 @@ routerAdd(
         fim8.length === 8
           ? "contato_telefone~'" + fim8 + "'"
           : "contato_telefone='" + telConv.replace(/'/g, '') + "'"
-      msgs = $app.findRecordsByFilter(
-        colMsg,
-        "conexao='" + String(conv.get('conexao')) + "' && " + filtroTel,
-        '-enviada_em',
-        300,
+      msgs = $app.findRecordsByFilter(colMsg, filtroTel, '-enviada_em', 600, 0)
+    } catch (errM) {}
+
+    // ---------- permissão POR CONVERSA (16/12) ----------
+    // A consulta acima traz mensagens de TODAS as conversas deste telefone (o
+    // mesmo cliente tem 2 a 5 registros, um por número). Sem isto, mensagem de
+    // uma conversa que a pessoa NÃO pode ver vazaria para dentro da que ela
+    // pode. Reavalia a mesma regra da RN-87 em cada conversa do telefone.
+    const telPerm = String(conv.get('contato_telefone') || '')
+    const fim8Perm = telPerm.replace(/\D/g, '').slice(-8)
+    var permitidas = {}
+    permitidas[conv.id] = true
+    var convPorId = {}
+    try {
+      const irmaos = $app.findRecordsByFilter(
+        'whatsapp_conversas',
+        fim8Perm.length === 8 ? "contato_telefone~'" + fim8Perm + "'" : "id='" + conv.id + "'",
+        '',
+        200,
         0,
       )
-    } catch (errM) {}
+      for (const ir of irmaos) {
+        var cxIr = null
+        try {
+          cxIr = $app.findRecordById('whatsapp_conexoes', String(ir.get('conexao')))
+        } catch (eCxIr) {}
+        convPorId[ir.id] = cxIr ? String(cxIr.get('nome_exibicao') || '') : ''
+        if (ir.id === conv.id) continue
+        var libera = false
+        if (temTudo || ehGestao) libera = true
+        if (cxIr) {
+          if (
+            String(cxIr.get('papel') || '') === 'vendedor' &&
+            String(cxIr.get('vendedor_user') || '') === e.auth.id
+          ) {
+            libera = true
+          }
+        }
+        // dono do lead manda em qualquer número (decisão do dono, 09/11)
+        try {
+          const lidIr = String(ir.get('lead') || '')
+          if (lidIr !== '') {
+            const leadIr = $app.findRecordById('crm_leads', lidIr)
+            if (String(leadIr.get('owner_id') || '') === e.auth.id) libera = true
+          }
+        } catch (eLir) {}
+        if (libera) permitidas[ir.id] = true
+      }
+    } catch (eIrmaos) {}
 
     const itens = []
     for (const m of msgs) {
+      // 16/12: a consulta traz mensagens de TODAS as conversas deste telefone
+      // (o mesmo cliente tem 2 a 5 registros, um por número). Só entra a
+      // mensagem de conversa que esta pessoa pode ver — sem isto, histórico de
+      // outra conversa vazaria para dentro desta.
+      const convM = String(m.get('conversa') || '')
+      if (convM !== '' && convM !== conv.id && permitidas[convM] !== true) continue
       const apagada = String(m.get('apagada_em') || '') !== ''
       itens.push({
         id: m.id,
@@ -226,12 +273,26 @@ routerAdd(
         media_ptt: String(m.get('media_ptt')) === 'true',
         status: m.get('status'),
         enviada_em: String(m.get('enviada_em') || ''),
+        // a data vem vazia em ~2% das mensagens e elas caíam no fim da lista;
+        // `created` mantém a ordem cronológica
+        ordem_em: String(m.get('enviada_em') || '') || String(m.get('created') || ''),
+        // de qual conversa veio (o cliente pode ter falado com a central e com
+        // o vendedor): a tela marca o que NÃO é da conversa aberta
+        conversa_id: String(m.get('conversa') || ''),
+        outra_conversa:
+          String(m.get('conversa') || '') !== '' && String(m.get('conversa') || '') !== conv.id,
+        numero_nome: String(convPorId[String(m.get('conversa') || '')] || ''),
         editada_em: String(m.get('editada_em') || ''),
         apagada: apagada,
       })
     }
+    // D-API entrega o mesmo instante para mensagens do mesmo segundo: o id
+    // desempata e mantém a ordem estável. Mensagem sem data cai no `created`.
     itens.sort(function (a, b) {
-      return String(a.enviada_em) < String(b.enviada_em) ? -1 : 1
+      const ka = String(a.ordem_em || a.enviada_em || '')
+      const kb = String(b.ordem_em || b.enviada_em || '')
+      if (ka === kb) return String(a.id) < String(b.id) ? -1 : 1
+      return ka < kb ? -1 : 1
     })
 
     return e.json(200, {

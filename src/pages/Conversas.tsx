@@ -122,6 +122,12 @@ type Mensagem = {
   enviada_em: string
   editada_em: string
   apagada: boolean
+  /** 16/12: de qual conversa veio. O mesmo cliente tem 2 a 5 registros (um por
+   * número) e o histórico agora vem juntado; `outra_conversa` marca o que veio
+   * de outro número — sem isso a sequência misturada parecia fora de ordem. */
+  conversa_id?: string
+  numero_nome?: string
+  outra_conversa?: boolean
 }
 
 type Observacao = {
@@ -1175,6 +1181,17 @@ export default function Conversas() {
                               {ROTULO_AUTOR[m.autor] || m.autor}
                             </span>
                             <span>{horaCurta(m.enviada_em)}</span>
+                            {m.outra_conversa ? (
+                              <span
+                                className="rounded px-1 bg-muted"
+                                title={
+                                  'Esta mensagem veio de outra conversa do mesmo cliente' +
+                                  (m.numero_nome ? ' (' + m.numero_nome + ')' : '')
+                                }
+                              >
+                                {m.numero_nome || 'outro número'}
+                              </span>
+                            ) : null}
                             {m.status && <span>· {m.status}</span>}
                             {m.editada_em ? <span>· editada</span> : null}
                           </div>
