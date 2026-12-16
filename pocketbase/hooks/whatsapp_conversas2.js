@@ -225,6 +225,31 @@ routerAdd(
     var permitidas = {}
     permitidas[conv.id] = true
     var convPorId = {}
+    // REGRA DO DONO (16/12): o histórico junta SÓ o atendimento — a conversa da
+    // CENTRAL e a do VENDEDOR DONO DO LEAD. Conversa de outro vendedor no mesmo
+    // telefone é outro atendimento e fica fora. Antes ela entrava junto e a
+    // linha parecia "com vários vendedores" (casos reais: Gr Log, Rodsul e
+    // Flavia Dominio, transportadoras onde cada vendedora pede a própria
+    // cotação de frete; e o Financeiro Haisan, número interno).
+    var donoLeadConv = ''
+    try {
+      donoLeadConv = lead ? String(lead.get('owner_id') || '') : ''
+    } catch (eDlc) {}
+    // de quem é ESTE atendimento (regra do dono, 16/12): junta só a CENTRAL e o
+    // VENDEDOR que atende. Conversa de outro vendedor no mesmo telefone é outro
+    // atendimento (transportadora, farmácia, número interno) e fica fora.
+    var papAberta = ''
+    var venAberta = ''
+    try {
+      const cxAb = $app.findRecordById('whatsapp_conexoes', String(conv.get('conexao')))
+      papAberta = String(cxAb.get('papel') || '')
+      venAberta = String(cxAb.get('vendedor_user') || '')
+    } catch (eAb) {}
+    var vendedorAtendimento = ''
+    if (papAberta === 'vendedor' && venAberta !== '') vendedorAtendimento = venAberta
+    else vendedorAtendimento = donoLeadConv
+    var candidatoVend = ''
+    var ultimoEmVend = ''
     try {
       const irmaos = $app.findRecordsByFilter(
         'whatsapp_conversas',
@@ -241,29 +266,42 @@ routerAdd(
         convPorId[ir.id] = {
           conexao: String(ir.get('conexao')),
           numero: cxIr ? String(cxIr.get('nome_exibicao') || '') : '',
+          papel: cxIr ? String(cxIr.get('papel') || '') : '',
+          vendedor: cxIr ? String(cxIr.get('vendedor_user') || '') : '',
         }
+        // a decisão de quem entra no histórico vem DEPOIS do laço
         if (ir.id === conv.id) continue
-        var libera = false
-        if (temTudo || ehGestao) libera = true
         if (cxIr) {
-          if (
-            String(cxIr.get('papel') || '') === 'vendedor' &&
-            String(cxIr.get('vendedor_user') || '') === e.auth.id
-          ) {
-            libera = true
+          const papIr = String(cxIr.get('papel') || '')
+          const venIr = String(cxIr.get('vendedor_user') || '')
+          const emIr = String(ir.get('ultima_mensagem_em') || '')
+          // não se sabe de quem é o atendimento: fica o vendedor que falou por
+          // último (é para ele que a central passou o cliente)
+          if (papIr === 'vendedor' && venIr !== '' && emIr > ultimoEmVend) {
+            ultimoEmVend = emIr
+            candidatoVend = venIr
           }
         }
-        // dono do lead manda em qualquer número (decisão do dono, 09/11)
-        try {
-          const lidIr = String(ir.get('lead') || '')
-          if (lidIr !== '') {
-            const leadIr = $app.findRecordById('crm_leads', lidIr)
-            if (String(leadIr.get('owner_id') || '') === e.auth.id) libera = true
-          }
-        } catch (eLir) {}
-        if (libera) permitidas[ir.id] = true
       }
     } catch (eIrmaos) {}
+    // HISTÓRICO = só o atendimento: a conversa da CENTRAL e a do VENDEDOR que
+    // atende. Mensagem de outros vendedores não entra (pedido do dono, 16/12).
+    if (vendedorAtendimento === '') vendedorAtendimento = candidatoVend
+    for (const idI of Object.keys(convPorId)) {
+      if (idI === conv.id) {
+        permitidas[idI] = true
+        continue
+      }
+      const infI = convPorId[idI]
+      if (infI.papel === 'central') permitidas[idI] = true
+      else if (
+        infI.papel === 'vendedor' &&
+        vendedorAtendimento !== '' &&
+        infI.vendedor === vendedorAtendimento
+      ) {
+        permitidas[idI] = true
+      }
+    }
 
     const itens = []
     for (const m of msgs) {
