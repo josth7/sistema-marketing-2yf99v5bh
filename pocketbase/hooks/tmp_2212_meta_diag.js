@@ -42,10 +42,10 @@ routerAdd('GET', '/backend/v1/tmp-meta-diag', (e) => {
     v === '1'
       ? base + ',actions'
       : v === '2'
-        ? base + ',objective_results'
+        ? base + ',actions,action_values,conversions,cost_per_action_type'
         : v === '3'
-          ? base + ',actions,objective_results'
-          : base + ',actions,results'
+          ? base + ',actions,objective_results,optimization_goal'
+          : base + ',actions,cost_per_action_type,conversions'
   const url =
     'https://graph.facebook.com/v26.0/act_' +
     conta +
@@ -68,6 +68,17 @@ routerAdd('GET', '/backend/v1/tmp-meta-diag', (e) => {
   const linhas = j.data || []
   const saida = []
   for (const r of linhas) {
+    if (v === '2' || v === '4') {
+      saida.push({
+        data: r.date_start,
+        campanha: r.campaign_name,
+        objetivo: r.objective,
+        acoes: r.actions,
+        conversions: r.conversions,
+        cost_per_action: r.cost_per_action_type,
+      })
+      continue
+    }
     const o = {
       campanha: r.campaign_name || r.campaign_id,
       data: r.date_start,
