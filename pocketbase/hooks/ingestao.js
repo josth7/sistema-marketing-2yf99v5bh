@@ -674,10 +674,17 @@ routerAdd('POST', '/backend/v1/ingest', (e) => {
       // (all_conversions) quando o lote traz resultados.
       if (fonte === 'meta_ads') {
         rec.set('objective_raw', r.objetivo || 'nao_informado')
-        rec.set(
-          'result_type',
-          r.resultados !== null && r.resultados !== undefined ? 'conversoes' : null,
-        )
+        // 22/12: `results` da Meta só vira resultado quando o objetivo é de
+        // lead (OUTCOME_LEADS); alcance/clique não é conversão comparável.
+        if (
+          String(r.objetivo || '') === 'OUTCOME_LEADS' &&
+          r.resultados !== null &&
+          r.resultados !== undefined
+        ) {
+          rec.set('result_type', 'conversoes')
+        } else {
+          rec.set('result_type', null)
+        }
       } else {
         rec.set('objective_raw', r.objetivo || 'nao_informado')
         rec.set(
@@ -690,7 +697,19 @@ routerAdd('POST', '/backend/v1/ingest', (e) => {
       if (r.impressoes !== null && r.impressoes !== undefined) rec.set('impressoes', r.impressoes)
       if (r.cliques !== null && r.cliques !== undefined) rec.set('cliques', r.cliques)
       if (r.gasto !== null && r.gasto !== undefined) rec.set('gasto', r.gasto)
-      if (r.resultados !== null && r.resultados !== undefined) rec.set('resultados', r.resultados)
+      if (fonte === 'meta_ads') {
+        if (
+          String(r.objetivo || '') === 'OUTCOME_LEADS' &&
+          r.resultados !== null &&
+          r.resultados !== undefined
+        ) {
+          rec.set('resultados', r.resultados)
+        } else {
+          rec.set('resultados', null)
+        }
+      } else if (r.resultados !== null && r.resultados !== undefined) {
+        rec.set('resultados', r.resultados)
+      }
       e.app.save(rec)
       gravados++
     }

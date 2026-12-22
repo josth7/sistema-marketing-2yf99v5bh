@@ -208,9 +208,15 @@ cronAdd('meta_ingestao_diaria', '0 */3 * * *', () => {
       if (r.cliques !== null && r.cliques !== undefined) rec.set('cliques', r.cliques)
       if (r.gasto !== null && r.gasto !== undefined) rec.set('gasto', r.gasto)
       rec.set('objective_raw', r.objetivo || 'nao_informado')
-      if (r.resultados !== null && r.resultados !== undefined) {
+      // 22/12: `results` só vira 'conversoes' quando o objetivo é de lead —
+      // campanha de alcance/clique não tem "resultado" comparável a lead.
+      const objetivoLead = String(r.objetivo || '') === 'OUTCOME_LEADS'
+      if (r.resultados !== null && r.resultados !== undefined && objetivoLead) {
         rec.set('resultados', r.resultados)
         rec.set('result_type', 'conversoes')
+      } else if (!objetivoLead) {
+        rec.set('resultados', null)
+        rec.set('result_type', null)
       }
       try {
         $app.save(rec)
