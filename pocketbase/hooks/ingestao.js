@@ -295,9 +295,37 @@ routerAdd('POST', '/backend/v1/ingest', (e) => {
         '?level=campaign&time_increment=1' +
         '&time_range=' +
         encodeURIComponent(JSON.stringify({ since: since, until: until })) +
-        '&fields=campaign_id,campaign_name,objective,spend,impressions,reach,clicks' +
+        '&fields=campaign_id,campaign_name,objective,spend,impressions,reach,clicks,results' +
         '&limit=100&access_token=' +
         encodeURIComponent(token)
+
+      // 22/12: o "Resultado" do Gerenciador vem em `results` (indicator + values[]).
+      // Pega o valor da janela 'default' (ou o único); sem o campo, null.
+      const lerResultadoMeta = function (r) {
+        try {
+          const lista = r && r.results ? r.results : []
+          if (!lista || lista.length === 0) return null
+          for (const item of lista) {
+            const vals = item && item.values ? item.values : []
+            for (const v of vals) {
+              const aw = v.attribution_windows
+              let padrao = false
+              if (Array.isArray(aw)) {
+                for (const w of aw) if (String(w) === 'default') padrao = true
+              } else if (aw && String(aw) === 'default') {
+                padrao = true
+              }
+              if (padrao || vals.length === 1) {
+                const n = Number(v.value)
+                return isNaN(n) ? null : n
+              }
+            }
+          }
+          return null
+        } catch (eR) {
+          return null
+        }
+      }
 
       let urlAtual = urlInsights
       let paginas = 0
@@ -357,6 +385,7 @@ routerAdd('POST', '/backend/v1/ingest', (e) => {
               r.impressions !== undefined && r.impressions !== null ? Number(r.impressions) : null,
             cliques: r.clicks !== undefined && r.clicks !== null ? Number(r.clicks) : null,
             gasto: r.spend !== undefined && r.spend !== null ? Number(r.spend) : null,
+            resultados: lerResultadoMeta(r),
           })
         }
         paginas++
@@ -645,7 +674,10 @@ routerAdd('POST', '/backend/v1/ingest', (e) => {
       // (all_conversions) quando o lote traz resultados.
       if (fonte === 'meta_ads') {
         rec.set('objective_raw', r.objetivo || 'nao_informado')
-        rec.set('result_type', null)
+        rec.set(
+          'result_type',
+          r.resultados !== null && r.resultados !== undefined ? 'conversoes' : null,
+        )
       } else {
         rec.set('objective_raw', r.objetivo || 'nao_informado')
         rec.set(

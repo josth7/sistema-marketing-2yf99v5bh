@@ -107,9 +107,38 @@ cronAdd('meta_ingestao_diaria', '0 */3 * * *', () => {
       '?level=campaign&time_increment=1' +
       '&time_range=' +
       encodeURIComponent(JSON.stringify({ since: since, until: until })) +
-      '&fields=campaign_id,campaign_name,objective,spend,impressions,reach,clicks' +
+      '&fields=campaign_id,campaign_name,objective,spend,impressions,reach,clicks,results' +
       '&limit=100&access_token=' +
       encodeURIComponent(token)
+
+    // 22/12: o "Resultado" que o Gerenciador mostra vem no campo `results`
+    // (lista com indicator + values[{value, attribution_windows}]). Pega o
+    // valor da janela 'default'; sem o campo, fica null (não inventa).
+    const lerResultadoMeta = function (r) {
+      try {
+        const lista = r && r.results ? r.results : []
+        if (!lista || lista.length === 0) return null
+        for (const item of lista) {
+          const vals = item && item.values ? item.values : []
+          for (const v of vals) {
+            const aw = v.attribution_windows
+            let padrao = false
+            if (Array.isArray(aw)) {
+              for (const w of aw) if (String(w) === 'default') padrao = true
+            } else if (aw && String(aw) === 'default') {
+              padrao = true
+            }
+            if (padrao || vals.length === 1) {
+              const n = Number(v.value)
+              return isNaN(n) ? null : n
+            }
+          }
+        }
+        return null
+      } catch (eR) {
+        return null
+      }
+    }
 
     let linhas = []
     let urlAtual = urlInsights
@@ -143,6 +172,7 @@ cronAdd('meta_ingestao_diaria', '0 */3 * * *', () => {
             r.impressions !== undefined && r.impressions !== null ? Number(r.impressions) : null,
           cliques: r.clicks !== undefined && r.clicks !== null ? Number(r.clicks) : null,
           gasto: r.spend !== undefined && r.spend !== null ? Number(r.spend) : null,
+          resultados: lerResultadoMeta(r),
         })
       }
       paginas++
@@ -177,6 +207,11 @@ cronAdd('meta_ingestao_diaria', '0 */3 * * *', () => {
       if (r.impressoes !== null && r.impressoes !== undefined) rec.set('impressoes', r.impressoes)
       if (r.cliques !== null && r.cliques !== undefined) rec.set('cliques', r.cliques)
       if (r.gasto !== null && r.gasto !== undefined) rec.set('gasto', r.gasto)
+      rec.set('objective_raw', r.objetivo || 'nao_informado')
+      if (r.resultados !== null && r.resultados !== undefined) {
+        rec.set('resultados', r.resultados)
+        rec.set('result_type', 'conversoes')
+      }
       try {
         $app.save(rec)
       } catch (eSv) {
