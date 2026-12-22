@@ -1,8 +1,7 @@
 /// <reference path="../pb_data/types.d.ts" />
 /**
- * SONDA TEMPORÁRIA (22/12/2026) — só para ver o formato de `actions` e
- * `objective_results` na Meta antes de mexer na ingestão. Removida no mesmo dia.
- * GET /backend/v1/tmp-meta-diag?v=1&since=2026-12-20&until=2026-12-22
+ * SONDA TEMPORÁRIA (22/12/2026) — formato de resultados da Meta. Removida no mesmo dia.
+ * GET /backend/v1/tmp-meta-diag?v=5&since=2026-12-16&until=2026-12-22
  */
 routerAdd('GET', '/backend/v1/tmp-meta-diag', (e) => {
   var idEmp = ''
@@ -34,18 +33,10 @@ routerAdd('GET', '/backend/v1/tmp-meta-diag', (e) => {
   conta = String(conta).replace(/^act_/i, '')
   if (!token || !conta) return e.json(200, { ok: false, erro: 'sem segredo' })
 
-  const v = String(e.request.url.query().get('v') || '1')
-  const since = String(e.request.url.query().get('since') || '2026-12-20')
+  const since = String(e.request.url.query().get('since') || '2026-12-16')
   const until = String(e.request.url.query().get('until') || '2026-12-22')
   const base = 'campaign_id,campaign_name,objective,spend,impressions,reach,clicks'
-  const campos =
-    v === '1'
-      ? base + ',actions'
-      : v === '2'
-        ? base + ',actions,action_values,conversions,cost_per_action_type'
-        : v === '3'
-          ? base + ',actions,objective_results,optimization_goal'
-          : base + ',actions,cost_per_action_type,conversions'
+  const campos = base + ',conversions,results,objective_results,optimization_goal'
   const url =
     'https://graph.facebook.com/v26.0/act_' +
     conta +
@@ -60,51 +51,22 @@ routerAdd('GET', '/backend/v1/tmp-meta-diag', (e) => {
     return e.json(200, {
       ok: false,
       status: res.statusCode,
-      v: v,
       erro: res.json && res.json.error ? res.json.error : String(res.body || '').slice(0, 300),
     })
   }
   const j = res.json || {}
-  const linhas = j.data || []
   const saida = []
-  for (const r of linhas) {
-    if (v === '2' || v === '4') {
-      saida.push({
-        data: r.date_start,
-        campanha: r.campaign_name,
-        objetivo: r.objective,
-        acoes: r.actions,
-        conversions: r.conversions,
-        cost_per_action: r.cost_per_action_type,
-      })
-      continue
-    }
-    const o = {
-      campanha: r.campaign_name || r.campaign_id,
+  for (const r of j.data || []) {
+    saida.push({
       data: r.date_start,
+      campanha: r.campaign_name,
       gasto: r.spend,
       objetivo: r.objective,
-      temActions: r.actions ? r.actions.length : null,
-      temObjectiveResults: r.objective_results ? r.objective_results.length : null,
-    }
-    if (r.actions) {
-      const a = []
-      for (const x of r.actions) {
-        const t = String(x.action_type || '')
-        if (
-          t.indexOf('lead') >= 0 ||
-          t.indexOf('offsite') >= 0 ||
-          t.indexOf('onsite_conversion') >= 0 ||
-          t.indexOf('messaging') >= 0 ||
-          t.indexOf('custom') >= 0
-        ) {
-          a.push(t + '=' + x.value)
-        }
-      }
-      o.actionsFiltradas = a
-    }
-    if (r.objective_results) o.objective_results = r.objective_results
-    saida.push(o)
+      optGoal: r.optimization_goal || null,
+      conversions: r.conversions || null,
+      results: r.results || null,
+      objective_results: r.objective_results || null,
+    })
   }
-  return e.json(200, { ok: true, v: v, status: res.statusCode, n: linhas.length, linhas: saida })
+  return e.json(200, { ok: true, n: saida.length, linhas: saida })
 })
