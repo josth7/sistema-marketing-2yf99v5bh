@@ -23,6 +23,9 @@ export interface Lead {
     | 'producao'
     | 'finalizado'
     | 'descartado'
+    // legados do CRM antigo, ainda escritos/lidos pela tela (Leads.tsx)
+    | 'fechado'
+    | 'perdido'
   observacoes: string
   owner_id: string
   owner_nome: string

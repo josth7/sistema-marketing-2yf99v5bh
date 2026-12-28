@@ -78,6 +78,9 @@ export function datasetDemonstrativo(): RegistroMetricas[] {
     campanhaId: `demo-${id}`,
     campanhaNome,
     objetivo,
+    // dataset demonstrativo não modela o código raw nem o tipo de resultado
+    objetivoRaw: null,
+    resultType: null,
     periodoInicio,
     periodoFim,
     metricas: m,

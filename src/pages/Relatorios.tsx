@@ -40,6 +40,7 @@ import {
   type CoberturaCanalItem,
   type DecisaoRef,
   type EligibilidadeComparacao,
+  type LinhaObjetivo,
   type RelatorioDetalhe,
   type RelatorioItem,
   type SnapshotRelatorio,
@@ -522,7 +523,10 @@ export default function Relatorios() {
                   geradoEm={String(detalhe.generated_at ?? '').slice(0, 10)}
                   tituloPeriodo={{ inicio: detalhe.period_start, fim: detalhe.period_end }}
                   cobertura={
-                    parseJson<CoberturaCanalItem[]>(detalhe.coverage_by_source, null)?.canais ??
+                    parseJson<{ canais?: CoberturaCanalItem[] } | null>(
+                      detalhe.coverage_by_source,
+                      null,
+                    )?.canais ??
                     parseJson<{ canais: CoberturaCanalItem[] }>(detalhe.coverage_by_source, {
                       canais: [],
                     }).canais
@@ -737,7 +741,12 @@ function TemplateRelatorio(props: {
           </p>
           {snap && elig && elig.valida ? (
             <div className="mt-2 space-y-1 text-sm">
-              {blocoComparativo(snap, null).map((b) => (
+              {(
+                blocoComparativo(
+                  snap as unknown as { atual: number | null; anterior: number | null },
+                  null,
+                ) as unknown as Array<{ rotulo: string; valor: string }>
+              ).map((b) => (
                 <div key={b.rotulo} className="flex justify-between">
                   <span>{b.rotulo}</span>
                   <span>{b.valor}</span>
@@ -820,7 +829,7 @@ function MiniValor(props: { rotulo: string; valor: string }) {
   )
 }
 
-function TabelaObjetivos(props: { titulo: string; linhas: Array<Record<string, unknown>> }) {
+function TabelaObjetivos(props: { titulo: string; linhas: LinhaObjetivo[] }) {
   if (!props.linhas || props.linhas.length === 0) return null
   return (
     <div>

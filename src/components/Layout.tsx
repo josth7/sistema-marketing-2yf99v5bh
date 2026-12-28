@@ -155,7 +155,7 @@ export default function Layout({ sessao }: { sessao: Sessao }) {
 
   // Minha senha todo mundo tem; o resto vem do servidor
   // 02/12: Ajuda (manual + tour) também é de todo mundo
-  const itens = [
+  const itens: { para: string; rotulo: string; categoria?: string }[] = [
     ...sessao.menu,
     { para: '/minha-senha', rotulo: 'Minha senha' },
     { para: '/ajuda', rotulo: 'Ajuda' },

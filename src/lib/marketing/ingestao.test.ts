@@ -7,6 +7,9 @@ import { parseGoogleCampaigns } from './google'
 import { paraRegistroMetricas } from './ingestao'
 import type { MetricaDiariaRecord } from './ingestao'
 
+// tipo apenas: `process` existe no runtime (tsx/node) mas não há @types/node no app
+declare const process: { exit(code?: number): never }
+
 let falhas = 0
 function prova(nome: string, cond: boolean) {
   if (cond) {

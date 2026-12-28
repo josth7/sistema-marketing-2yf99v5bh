@@ -9,6 +9,9 @@ import { agregar, construirVisao, filtrar, periodosDisponiveis } from './agregac
 import { custoPorResultado, somar, variacao } from './types'
 import type { FiltrosPainel, RegistroMetricas } from './types'
 
+// tipo apenas: `process` existe no runtime (tsx/node) mas não há @types/node no app
+declare const process: { exit(code?: number): never }
+
 let falhas = 0
 function prova(nome: string, cond: boolean) {
   if (cond) {

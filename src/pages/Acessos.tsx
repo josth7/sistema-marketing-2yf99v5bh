@@ -296,7 +296,7 @@ export default function Acessos() {
   const lista = soAtivas ? equipe.filter((p) => p.ativa) : equipe
 
   if (carregando) return <EstadoCarregando />
-  if (erro !== '') return <EstadoErro mensagem={erro} aoTentarNovamente={() => void carregar()} />
+  if (erro !== '') return <EstadoErro mensagem={erro} onTentarNovamente={() => void carregar()} />
 
   return (
     <div className="space-y-4">

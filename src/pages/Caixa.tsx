@@ -553,7 +553,10 @@ export default function Caixa() {
                   typeof d.data_snapshot_json === 'string'
                     ? JSON.parse(d.data_snapshot_json)
                     : d.data_snapshot_json
-                pago = (snap as Record<string, unknown>)?.pago ?? {}
+                pago =
+                  ((snap as Record<string, unknown> | null | undefined)?.pago as
+                    | Record<string, unknown>
+                    | undefined) ?? {}
               } catch {
                 pago = {}
               }

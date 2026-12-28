@@ -111,7 +111,7 @@ export function paraRegistroMetricas(r: MetricaDiariaRecord): RegistroMetricas {
     // Preservar o código original da fonte (nunca descartar o que a API manda)
     // e o tipo do resultado (Google = 'conversoes'; Meta = null — sem tipo na fonte).
     objetivoRaw: r.objective_raw || r.objetivo || null,
-    resultType: r.result_type || null,
+    resultType: (r.result_type || null) as RegistroMetricas['resultType'],
     periodoInicio: dataSegura(r.data),
     periodoFim: dataSegura(r.data),
     metricas: {

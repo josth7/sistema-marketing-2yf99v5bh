@@ -12,6 +12,9 @@ import {
   resumoCriterio,
 } from './criterios'
 
+// tipo apenas: `process` existe no runtime (tsx/node) mas não há @types/node no app
+declare const process: { exit(code?: number): never }
+
 let falhas = 0
 function prova(nome: string, cond: boolean) {
   if (cond) {
@@ -46,7 +49,10 @@ prova('resultType inválido é rejeitado', !validarCampos({ resultType: 'compras
 prova('direção inválida é rejeitada', !validarCampos({ direcao: 'up' }).valido)
 prova('threshold 0 é rejeitado (deve ser > 0)', !validarCampos({ thresholdPct: 0 }).valido)
 prova('threshold negativo é rejeitado', !validarCampos({ thresholdPct: -5 }).valido)
-prova('threshold como texto é rejeitado', !validarCampos({ thresholdPct: '20' }).valido)
+prova(
+  'threshold como texto é rejeitado',
+  !validarCampos({ thresholdPct: '20' as unknown as number }).valido,
+)
 prova('minBase 0 é rejeitado', !validarCampos({ minBase: 0 }).valido)
 prova(
   'erros nomeiam o campo (thresholdPct)',
