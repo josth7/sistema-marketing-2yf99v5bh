@@ -514,7 +514,10 @@ export default function Leads() {
 
   /** Move um lead para o status seguinte/anterior no funil. */
   const moverNoFunil = async (l: Lead, direcao: 'avancar' | 'voltar') => {
-    const ordem = STATUS_LEADS.map((s) => s.valor)
+    // anotação type-only: `l.status` inclui os status legados ('fechado'/
+    // 'perdido') que não estão em STATUS_LEADS, então `ordem` precisa ser
+    // string[] para `indexOf` aceitar (sem mudança de comportamento).
+    const ordem: string[] = STATUS_LEADS.map((s) => s.valor)
     const idx = ordem.indexOf(l.status)
     const novo = direcao === 'avancar' ? ordem[idx + 1] : ordem[idx - 1]
     if (!novo) return
